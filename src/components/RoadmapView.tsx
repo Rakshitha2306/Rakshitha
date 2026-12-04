@@ -1,98 +1,154 @@
-import { useState } from 'react';
-import { CheckCircle2, Circle, Loader2, Sparkles } from 'lucide-react';
-import type { RoadmapHorizon, UserProfile } from '../types/career.ts';
+import { useEffect, useState, type FormEvent } from 'react';
+import {
+  CheckCircle2,
+  Circle,
+  History,
+  Loader2,
+  Plus,
+  Sparkles,
+} from 'lucide-react';
+import type {
+  CareerCatalogItem,
+  RoadmapHorizon,
+  StudentWorkspace,
+} from '../types/career.ts';
 
 interface RoadmapViewProps {
-  profile: UserProfile;
-  onToggleMilestone: (id: string) => Promise<void>;
-  onRegenerateRoadmap: (targetRole: string) => Promise<void>;
+  workspace: StudentWorkspace;
+  catalog: CareerCatalogItem[];
+  onGenerateRoadmap: (careerId: string) => Promise<void>;
+  onSelectSavedRoadmap: (roadmapId: string) => Promise<void>;
+  onToggleTask: (roadmapId: string, taskId: string) => Promise<void>;
+  onAddCustomTask: (
+    roadmapId: string,
+    title: string,
+    horizon: RoadmapHorizon,
+    skillObjective: string
+  ) => Promise<void>;
 }
 
-const HORIZONS: { key: RoadmapHorizon; title: string; subtitle: string }[] = [
-  {
-    key: 'short_term',
-    title: 'Short-Term Goals',
-    subtitle: '0–3 Months · Immediate Foundations & Quick Wins',
-  },
-  {
-    key: 'medium_term',
-    title: 'Medium-Term Goals',
-    subtitle: '3–12 Months · Portfolio Proof & Role Transition',
-  },
-  {
-    key: 'long_term',
-    title: 'Long-Term Goals',
-    subtitle: '1–5 Years · Leadership & Compounding Trajectory',
-  },
+const HORIZON_FILTERS: ('All' | RoadmapHorizon)[] = [
+  'All',
+  '0-3 months',
+  '3-12 months',
+  '1-5 years',
 ];
 
 export function RoadmapView({
-  profile,
-  onToggleMilestone,
-  onRegenerateRoadmap,
+  workspace,
+  catalog,
+  onGenerateRoadmap,
+  onSelectSavedRoadmap,
+  onToggleTask,
+  onAddCustomTask,
 }: RoadmapViewProps) {
-  const [roleInput, setRoleInput] = useState(profile.targetRole);
+  const [selectedCareerId, setSelectedCareerId] = useState(workspace.targetCareerId);
+  const [horizonFilter, setHorizonFilter] = useState<'All' | RoadmapHorizon>('All');
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [horizonFilter, setHorizonFilter] = useState<'all' | RoadmapHorizon>('all');
 
-  const completedCount = profile.roadmap.filter((m) => m.completed).length;
-  const totalCount = profile.roadmap.length;
-  const progressPct = totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0;
+  const [customTitle, setCustomTitle] = useState('');
+  const [customHorizon, setCustomHorizon] = useState<RoadmapHorizon>('0-3 months');
+  const [customObjective, setCustomObjective] = useState('');
+  const [addingCustom, setAddingCustom] = useState(false);
 
-  async function handleRegenerate() {
-    if (!roleInput.trim()) return;
+  useEffect(() => {
+    setSelectedCareerId(workspace.targetCareerId);
+  }, [workspace.targetCareerId]);
+
+  const activeRoadmap =
+    workspace.roadmaps.find((r) => r.id === workspace.activeRoadmapId) ||
+    workspace.roadmaps[0] ||
+    null;
+
+  const completedCount =
+    activeRoadmap?.tasks.filter((t) => t.completed).length ?? 0;
+  const totalCount = activeRoadmap?.tasks.length ?? 0;
+  const progressPct =
+    totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0;
+
+  const visibleTasks =
+    activeRoadmap?.tasks.filter(
+      (t) =>
+        horizonFilter === 'All' ||
+        (t.horizon || '3-12 months') === horizonFilter
+    ) ?? [];
+
+  async function handleGenerate() {
     setError(null);
     setGenerating(true);
     try {
-      await onRegenerateRoadmap(roleInput.trim());
+      await onGenerateRoadmap(selectedCareerId);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to regenerate roadmap.');
+      setError(
+        err instanceof Error ? err.message : 'Failed to generate roadmap.'
+      );
     } finally {
       setGenerating(false);
     }
   }
 
-  const visibleHorizons =
-    horizonFilter === 'all'
-      ? HORIZONS
-      : HORIZONS.filter((h) => h.key === horizonFilter);
+  async function handleAddCustom(e: FormEvent) {
+    e.preventDefault();
+    if (!activeRoadmap || !customTitle.trim()) return;
+    setAddingCustom(true);
+    try {
+      await onAddCustomTask(
+        activeRoadmap.id,
+        customTitle.trim(),
+        customHorizon,
+        customObjective.trim()
+      );
+      setCustomTitle('');
+      setCustomObjective('');
+    } finally {
+      setAddingCustom(false);
+    }
+  }
 
   return (
     <div className="space-y-6">
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
         <div>
-          <h2 className="font-display text-2xl font-bold text-slate-900">
-            AI Career Roadmap Generator
+          <p className="text-xs font-medium text-cyan-400">
+            Short-Term (0–3m), Medium-Term (3–12m) &amp; Long-Term (1–5y)
+          </p>
+          <h2 className="font-display text-2xl md:text-3xl font-bold text-white mt-1">
+            Personalized Career Roadmap Generator
           </h2>
-          <p className="text-sm text-slate-600 mt-0.5">
-            Actionable milestones, deliverables, and certifications tailored to {profile.assessment.weeklyLearningHours} hrs/week.
+          <p className="text-sm text-slate-400 mt-0.5">
+            Generate structured learning horizons, practical projects, and completion criteria—and add custom goals anytime.
           </p>
         </div>
 
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-          <input
-            type="text"
-            value={roleInput}
-            onChange={(e) => setRoleInput(e.target.value)}
-            placeholder="Target career role"
-            className="px-3.5 py-2 text-sm border border-slate-200 rounded-lg bg-white text-slate-900 min-w-[220px]"
-          />
+          <select
+            value={selectedCareerId}
+            onChange={(e) => setSelectedCareerId(e.target.value)}
+            aria-label="Select career for roadmap generation"
+            className="px-3.5 py-2 text-sm rounded-lg bg-slate-900 border border-slate-700 text-white"
+          >
+            {catalog.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.title}
+              </option>
+            ))}
+          </select>
           <button
             type="button"
-            onClick={handleRegenerate}
-            disabled={generating || !roleInput.trim()}
-            className="px-4 py-2 rounded-lg bg-blue-600 text-white text-xs font-medium hover:bg-blue-700 transition-colors flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap disabled:opacity-60"
+            onClick={handleGenerate}
+            disabled={generating || catalog.length === 0}
+            className="px-4 py-2 rounded-lg bg-gradient-to-r from-blue-600 to-cyan-500 hover:from-blue-500 hover:to-cyan-400 text-white text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap disabled:opacity-60"
           >
             {generating ? (
               <>
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
                 <span>Generating Roadmap…</span>
               </>
             ) : (
               <>
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>Tailor Roadmap with AI</span>
+                <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Generate &amp; Save Roadmap</span>
               </>
             )}
           </button>
@@ -102,141 +158,249 @@ export function RoadmapView({
       {error && (
         <div
           role="alert"
-          className="p-4 rounded-xl border border-red-200 bg-red-50 text-sm text-red-700"
+          className="p-4 rounded-xl border border-red-500/40 bg-red-500/10 text-sm text-red-200"
         >
           {error}
         </div>
       )}
 
-      {/* Progress & Filter Bar */}
-      <div className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div className="flex-1 space-y-2">
-          <div className="flex items-center justify-between text-xs">
-            <span className="font-semibold text-slate-900">
-              Overall Roadmap Execution · {profile.targetRole}
-            </span>
-            <span className="font-mono text-slate-600 tabular-nums">
-              {completedCount}/{totalCount} milestones ({progressPct}%)
-            </span>
+      {/* Saved Roadmaps Switcher */}
+      {workspace.roadmaps.length > 0 && (
+        <section className="glass-panel rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-xs font-semibold text-slate-300 shrink-0">
+            <History className="w-4 h-4 text-cyan-400" aria-hidden="true" />
+            <span>Saved Roadmaps ({workspace.roadmaps.length})</span>
           </div>
-          <div className="h-2 bg-slate-100 rounded-full overflow-hidden">
-            <div
-              className="h-full bg-blue-600 rounded-full transition-all"
-              style={{ width: `${progressPct}%` }}
-            />
+          <div className="flex flex-wrap gap-2">
+            {workspace.roadmaps.map((rm) => {
+              const isCurrent = rm.id === activeRoadmap?.id;
+              const done = rm.tasks.filter((t) => t.completed).length;
+              return (
+                <button
+                  key={rm.id}
+                  type="button"
+                  onClick={() => void onSelectSavedRoadmap(rm.id)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer whitespace-nowrap ${
+                    isCurrent
+                      ? 'bg-blue-600 text-white border-blue-500'
+                      : 'bg-slate-950/70 text-slate-300 border-slate-800 hover:border-slate-700'
+                  }`}
+                >
+                  {rm.careerTitle} ({done}/{rm.tasks.length})
+                </button>
+              );
+            })}
           </div>
-        </div>
+        </section>
+      )}
 
-        <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg shrink-0">
-          {[
-            { key: 'all', label: 'All Phases' },
-            { key: 'short_term', label: '0–3m' },
-            { key: 'medium_term', label: '3–12m' },
-            { key: 'long_term', label: '1–5y' },
-          ].map((tab) => (
-            <button
-              key={tab.key}
-              type="button"
-              onClick={() => setHorizonFilter(tab.key as 'all' | RoadmapHorizon)}
-              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
-                horizonFilter === tab.key
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {profile.roadmap.length === 0 ? (
-        <div className="bg-white border border-slate-200 rounded-xl p-10 text-center space-y-3">
-          <h3 className="font-display text-lg font-semibold text-slate-900">
-            No career roadmap created yet
+      {!activeRoadmap ? (
+        <div className="glass-panel rounded-2xl p-10 text-center space-y-3">
+          <h3 className="font-display text-lg font-semibold text-white">
+            No saved roadmap yet
           </h3>
-          <p className="text-sm text-slate-600 max-w-md mx-auto">
-            Enter your target role above and click Tailor Roadmap with AI to build your 0–3 month, 3–12 month, and 1–5 year action plan.
+          <p className="text-sm text-slate-400 max-w-md mx-auto">
+            Choose a career above and click Generate &amp; Save Roadmap to build your personalized study and project plan.
           </p>
         </div>
       ) : (
-        <div className="space-y-8">
-          {visibleHorizons.map((horizon) => {
-            const items = profile.roadmap.filter((m) => m.horizon === horizon.key);
-            if (items.length === 0) return null;
-            return (
-              <section key={horizon.key} className="space-y-3">
-                <div>
-                  <h3 className="font-display text-lg font-bold text-slate-900">
-                    {horizon.title}
-                  </h3>
-                  <p className="text-xs text-slate-500">{horizon.subtitle}</p>
-                </div>
+        <div className="space-y-6">
+          <section className="glass-panel-elevated rounded-2xl p-6 space-y-4">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+              <div>
+                <p className="text-xs text-cyan-300 font-medium">
+                  {activeRoadmap.careerTitle} ·{' '}
+                  {activeRoadmap.source === 'ai'
+                    ? 'AI Generated'
+                    : 'Structured Fallback Plan'}
+                </p>
+                <h3 className="font-display text-xl font-bold text-white mt-0.5">
+                  {activeRoadmap.title}
+                </h3>
+                <p className="text-sm text-slate-300 mt-1">{activeRoadmap.summary}</p>
+              </div>
+              <div className="text-left md:text-right shrink-0">
+                <p className="font-mono text-2xl font-bold text-cyan-300 tabular-nums">
+                  {progressPct}%
+                </p>
+                <p className="font-mono text-xs text-slate-400 tabular-nums">
+                  {completedCount} of {totalCount} milestones done
+                </p>
+              </div>
+            </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {items.map((ms) => (
-                    <article
-                      key={ms.id}
-                      className={`bg-white border rounded-xl p-5 flex flex-col justify-between gap-4 transition-colors ${
-                        ms.completed ? 'border-emerald-200 bg-emerald-50/20' : 'border-slate-200'
-                      }`}
-                    >
-                      <div className="flex items-start gap-3">
-                        <button
-                          type="button"
-                          onClick={() => onToggleMilestone(ms.id)}
-                          className="mt-0.5 text-slate-400 hover:text-blue-600 cursor-pointer shrink-0"
-                          aria-label={`Toggle milestone ${ms.title}`}
-                        >
-                          {ms.completed ? (
-                            <CheckCircle2 className="w-5 h-5 text-emerald-600" />
-                          ) : (
-                            <Circle className="w-5 h-5" />
-                          )}
-                        </button>
-                        <div className="space-y-1.5 min-w-0">
-                          <div className="flex items-center gap-2 text-xs text-slate-500">
-                            <span className="font-mono font-medium">{ms.timeframeLabel}</span>
-                            <span aria-hidden="true">·</span>
-                            <span className={ms.completed ? 'text-emerald-700 font-medium' : ''}>
-                              {ms.completed ? 'Completed' : 'Planned'}
-                            </span>
-                          </div>
-                          <h4
-                            className={`font-display text-base font-semibold ${
-                              ms.completed ? 'text-slate-500 line-through' : 'text-slate-900'
-                            }`}
-                          >
-                            {ms.title}
-                          </h4>
-                          <p className="text-sm text-slate-600 leading-relaxed">
-                            {ms.description}
-                          </p>
-                        </div>
-                      </div>
+            <div
+              role="progressbar"
+              aria-valuenow={progressPct}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-label="Roadmap milestone completion progress"
+              className="h-2 rounded-full bg-slate-900 overflow-hidden"
+            >
+              <div
+                className="h-full bg-gradient-to-r from-blue-500 to-cyan-400 transition-all duration-300"
+                style={{ width: `${progressPct}%` }}
+              />
+            </div>
 
-                      <div className="pt-3 border-t border-slate-100 space-y-1.5 text-xs text-slate-600">
-                        <p>
-                          <strong className="text-slate-800">Deliverable: </strong>
-                          {ms.deliverableProject}
-                        </p>
-                        <p>
-                          <strong className="text-slate-800">Skills: </strong>
-                          {ms.skillsTargeted.join(' · ')}
-                        </p>
-                        {ms.recommendedCert && (
-                          <p>
-                            <strong className="text-slate-800">Suggested Credential: </strong>
-                            {ms.recommendedCert}
-                          </p>
-                        )}
-                      </div>
-                    </article>
-                  ))}
+            {/* Horizon Filter Tabs */}
+            <div className="flex flex-wrap gap-1.5 pt-2 border-t border-slate-800/80" role="group" aria-label="Filter roadmap tasks by time horizon">
+              {HORIZON_FILTERS.map((hf) => (
+                <button
+                  key={hf}
+                  type="button"
+                  onClick={() => setHorizonFilter(hf)}
+                  className={`px-3 py-1 rounded-md text-xs font-medium cursor-pointer transition-colors ${
+                    horizonFilter === hf
+                      ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-400'
+                      : 'bg-slate-950/60 text-slate-400 border border-slate-800 hover:text-white'
+                  }`}
+                >
+                  {hf === 'All'
+                    ? 'All Horizons'
+                    : hf === '0-3 months'
+                      ? 'Short-Term (0–3m)'
+                      : hf === '3-12 months'
+                        ? 'Medium-Term (3–12m)'
+                        : 'Long-Term (1–5y)'}
+                </button>
+              ))}
+            </div>
+          </section>
+
+          <div className="space-y-4">
+            {visibleTasks.map((task) => (
+              <article
+                key={task.id}
+                className={`glass-panel rounded-2xl p-5 flex items-start gap-4 transition-colors ${
+                  task.completed ? 'border-emerald-500/40 bg-emerald-950/15' : ''
+                }`}
+              >
+                <button
+                  type="button"
+                  onClick={() => void onToggleTask(activeRoadmap.id, task.id)}
+                  className="mt-1 text-slate-400 hover:text-cyan-300 cursor-pointer shrink-0"
+                  aria-label={`Mark ${task.title} complete`}
+                  aria-pressed={task.completed}
+                >
+                  {task.completed ? (
+                    <CheckCircle2 className="w-5 h-5 text-emerald-400" aria-hidden="true" />
+                  ) : (
+                    <Circle className="w-5 h-5" aria-hidden="true" />
+                  )}
+                </button>
+
+                <div className="flex-1 min-w-0 space-y-2.5">
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
+                    <span className="font-medium text-cyan-300">{task.stageTitle}</span>
+                    {task.horizon && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span className="font-mono text-violet-300">{task.horizon}</span>
+                      </>
+                    )}
+                    <span aria-hidden="true">·</span>
+                    <span className="font-mono tabular-nums">{task.timeframe}</span>
+                    <span aria-hidden="true">·</span>
+                    <span className={task.completed ? 'text-emerald-400 font-medium' : ''}>
+                      {task.completed ? 'Completed' : 'In Progress'}
+                    </span>
+                  </div>
+
+                  <h4
+                    className={`font-display text-lg font-semibold ${
+                      task.completed ? 'text-slate-400 line-through' : 'text-white'
+                    }`}
+                  >
+                    {task.title}
+                  </h4>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2 border-t border-slate-800/80 text-xs text-slate-300">
+                    <p>
+                      <strong className="text-white">Skill Objective: </strong>
+                      {task.skillObjective}
+                    </p>
+                    <p>
+                      <strong className="text-white">Practical Project: </strong>
+                      {task.practicalProject}
+                    </p>
+                    <p>
+                      <strong className="text-white">Resource: </strong>
+                      {task.recommendedResource}
+                    </p>
+                    <p>
+                      <strong className="text-white">Completion Criteria: </strong>
+                      {task.completionCriteria}
+                    </p>
+                  </div>
                 </div>
-              </section>
-            );
-          })}
+              </article>
+            ))}
+          </div>
+
+          {/* Add Custom Milestone */}
+          <form
+            onSubmit={handleAddCustom}
+            className="glass-panel rounded-2xl p-5 space-y-4"
+          >
+            <h3 className="font-display text-sm font-semibold text-white">
+              Add Custom Milestone to This Roadmap
+            </h3>
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
+              <div className="md:col-span-5">
+                <label htmlFor="custom-title" className="sr-only">
+                  Milestone title
+                </label>
+                <input
+                  id="custom-title"
+                  type="text"
+                  required
+                  value={customTitle}
+                  onChange={(e) => setCustomTitle(e.target.value)}
+                  placeholder="e.g., Deploy campus hackathon MVP"
+                  className="w-full px-3.5 py-2 text-xs rounded-lg bg-slate-950/80 border border-slate-800 text-white"
+                />
+              </div>
+              <div className="md:col-span-4">
+                <label htmlFor="custom-obj" className="sr-only">
+                  Skill objective
+                </label>
+                <input
+                  id="custom-obj"
+                  type="text"
+                  value={customObjective}
+                  onChange={(e) => setCustomObjective(e.target.value)}
+                  placeholder="Skill or outcome goal (optional)"
+                  className="w-full px-3.5 py-2 text-xs rounded-lg bg-slate-950/80 border border-slate-800 text-white"
+                />
+              </div>
+              <div className="md:col-span-3 flex items-center gap-2">
+                <label htmlFor="custom-horizon" className="sr-only">
+                  Horizon
+                </label>
+                <select
+                  id="custom-horizon"
+                  value={customHorizon}
+                  onChange={(e) =>
+                    setCustomHorizon(e.target.value as RoadmapHorizon)
+                  }
+                  className="flex-1 px-2.5 py-2 text-xs rounded-lg bg-slate-950/80 border border-slate-800 text-white"
+                >
+                  <option value="0-3 months">0–3 months</option>
+                  <option value="3-12 months">3–12 months</option>
+                  <option value="1-5 years">1–5 years</option>
+                </select>
+                <button
+                  type="submit"
+                  disabled={addingCustom || !customTitle.trim()}
+                  className="px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-1 cursor-pointer shrink-0 disabled:opacity-50"
+                >
+                  <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Add</span>
+                </button>
+              </div>
+            </div>
+          </form>
         </div>
       )}
     </div>

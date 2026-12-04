@@ -1,17 +1,19 @@
 import type {
-  CareerAssessment,
+  AccessibilityPreferences,
+  CareerCatalogItem,
+  CareerDnaResponses,
   LearningStatus,
-  UserProfile,
+  MatchingWeights,
+  RoadmapHorizon,
+  StudentSkill,
+  StudentWorkspace,
+  StudyYear,
 } from '../types/career.ts';
 
 let authToken: string | null = null;
 
 export function setAuthToken(token: string | null) {
   authToken = token;
-}
-
-export function getAuthToken(): string | null {
-  return authToken;
 }
 
 async function request<T>(url: string, options: RequestInit = {}): Promise<T> {
@@ -22,111 +24,125 @@ async function request<T>(url: string, options: RequestInit = {}): Promise<T> {
   if (authToken) {
     headers.Authorization = `Bearer ${authToken}`;
   }
-
-  const response = await fetch(url, { ...options, headers });
-  const data = (await response.json().catch(() => ({}))) as T & {
-    error?: string;
-  };
-  if (!response.ok) {
-    throw new Error(data.error || `Request failed (${response.status})`);
+  const res = await fetch(url, { ...options, headers });
+  const data = (await res.json().catch(() => ({}))) as T & { error?: string };
+  if (!res.ok) {
+    throw new Error(data.error || `Request failed (${res.status})`);
   }
   return data;
 }
 
 export const api = {
-  register: (name: string, email: string, password: string) =>
-    request<{ token: string; profile: UserProfile }>('/api/auth/register', {
+  getCatalog: () =>
+    request<{
+      careers: CareerCatalogItem[];
+      skills: { name: string; category: StudentSkill['category'] }[];
+      aiConfigured: boolean;
+    }>('/api/catalog'),
+
+  register: (fullName: string, email: string, password: string) =>
+    request<{ token: string; workspace: StudentWorkspace }>('/api/auth/register', {
       method: 'POST',
-      body: JSON.stringify({ name, email, password }),
+      body: JSON.stringify({ fullName, email, password }),
     }),
 
   login: (email: string, password: string) =>
-    request<{ token: string; profile: UserProfile }>('/api/auth/login', {
+    request<{ token: string; workspace: StudentWorkspace }>('/api/auth/login', {
       method: 'POST',
       body: JSON.stringify({ email, password }),
     }),
 
   startDemo: () =>
-    request<{ token: string; profile: UserProfile }>('/api/auth/demo', {
+    request<{ token: string; workspace: StudentWorkspace }>('/api/auth/demo', {
       method: 'POST',
     }),
 
   resetDemo: () =>
-    request<{ profile: UserProfile }>('/api/auth/demo/reset', {
+    request<{ workspace: StudentWorkspace }>('/api/auth/demo/reset', {
       method: 'POST',
     }),
 
   updateWorkspace: (patch: {
-    name?: string;
-    headline?: string;
-    targetRole?: string;
-    assessment?: CareerAssessment;
-    toggleMilestoneId?: string;
-    updateSkill?: { id: string; currentLevel: number };
-    updateLearning?: { id: string; status: LearningStatus };
+    fullName?: string;
+    college?: string;
+    branch?: string;
+    yearOfStudy?: StudyYear;
+    educationBackground?: string;
+    interests?: string[];
+    skills?: StudentSkill[];
+    careerPreferences?: string[];
+    longTermGoals?: string;
+    onboardingCompleted?: boolean;
+    accessibility?: Partial<AccessibilityPreferences>;
+    targetCareerId?: string;
+    toggleSaveCareerId?: string;
+    weights?: MatchingWeights;
+    updateSkillProficiency?: { name: string; proficiency: number };
+    setLearningProgress?: { key: string; status: LearningStatus };
+    toggleTask?: { roadmapId: string; taskId: string };
+    addCustomTask?: {
+      roadmapId: string;
+      title: string;
+      horizon: RoadmapHorizon;
+      skillObjective: string;
+    };
+    selectRoadmapId?: string;
   }) =>
-    request<{ profile: UserProfile }>('/api/workspace', {
+    request<{ workspace: StudentWorkspace }>('/api/workspace', {
       method: 'PATCH',
       body: JSON.stringify(patch),
     }),
 
-  discoverCareer: (assessment: CareerAssessment, skillNames: string[]) =>
-    request<{ profile: UserProfile }>('/api/ai/discover', {
+  submitAssessment: (dna: CareerDnaResponses, weights?: MatchingWeights) =>
+    request<{ workspace: StudentWorkspace }>('/api/ai/assessment', {
       method: 'POST',
-      body: JSON.stringify({ assessment, skillNames }),
+      body: JSON.stringify({ dna, weights }),
     }),
 
-  analyzeSkillGaps: (targetRole?: string) =>
-    request<{ profile: UserProfile; summary: string }>('/api/ai/skill-gap', {
+  recalculateMatches: (weights: MatchingWeights) =>
+    request<{ workspace: StudentWorkspace }>('/api/ai/recalculate', {
       method: 'POST',
-      body: JSON.stringify({ targetRole }),
+      body: JSON.stringify({ weights }),
     }),
 
-  generateRoadmap: (targetRole?: string) =>
-    request<{ profile: UserProfile }>('/api/ai/roadmap', {
+  generateRoadmap: (careerId: string) =>
+    request<{ workspace: StudentWorkspace }>('/api/ai/roadmap', {
       method: 'POST',
-      body: JSON.stringify({ targetRole }),
+      body: JSON.stringify({ careerId }),
     }),
 
-  sendMentorMessage: (message: string) =>
-    request<{ profile: UserProfile }>('/api/ai/mentor', {
+  simulatePaths: (careerIds: [string, string, string]) =>
+    request<{ workspace: StudentWorkspace }>('/api/ai/simulate', {
+      method: 'POST',
+      body: JSON.stringify({ careerIds }),
+    }),
+
+  askAssistant: (message: string) =>
+    request<{ workspace: StudentWorkspace }>('/api/ai/assistant', {
       method: 'POST',
       body: JSON.stringify({ message }),
     }),
 
-  fetchMarketIntelligence: (role: string, location: string) =>
-    request<{ profile: UserProfile }>('/api/ai/market-intelligence', {
+  analyzeResume: (careerId: string, resumeText: string, jobDescription?: string) =>
+    request<{ workspace: StudentWorkspace }>('/api/ai/resume-review', {
       method: 'POST',
-      body: JSON.stringify({ role, location }),
+      body: JSON.stringify({ careerId, resumeText, jobDescription }),
     }),
 
-  analyzeResume: (
-    resumeText: string,
-    jobDescription: string,
-    targetRole: string
+  evaluateInterview: (
+    careerId: string,
+    mode: 'Technical' | 'Behavioral' | 'Project Walkthrough',
+    question: string,
+    answer: string
   ) =>
-    request<{ profile: UserProfile }>('/api/ai/resume-analyze', {
+    request<{ workspace: StudentWorkspace }>('/api/ai/interview', {
       method: 'POST',
-      body: JSON.stringify({ resumeText, jobDescription, targetRole }),
+      body: JSON.stringify({ careerId, mode, question, answer }),
     }),
 
-  generateInterviewQuestions: (
-    category: 'Behavioral' | 'Technical' | 'Strategy',
-    targetRole: string
-  ) =>
-    request<{ profile: UserProfile }>('/api/ai/interview/questions', {
+  fetchIntelligence: (careerId: string) =>
+    request<{ workspace: StudentWorkspace }>('/api/ai/intelligence', {
       method: 'POST',
-      body: JSON.stringify({ category, targetRole }),
-    }),
-
-  evaluateInterviewAnswer: (questionId: string, answer: string) =>
-    request<{ profile: UserProfile }>('/api/ai/interview/evaluate', {
-      method: 'POST',
-      body: JSON.stringify({ questionId, answer }),
-    }),
-
-  refreshLearningHub: () =>
-    request<{ profile: UserProfile }>('/api/ai/learning-hub', {
-      method: 'POST',
+      body: JSON.stringify({ careerId }),
     }),
 };

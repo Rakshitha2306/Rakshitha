@@ -1,26 +1,33 @@
-import { GoogleGenAI, Type } from '@google/genai';
+import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
+import { CAREER_CATALOG } from './catalog.ts';
+import {
+  buildFallbackAssistantReply,
+  buildFallbackComparison,
+  buildFallbackIntelligenceBrief,
+  buildFallbackInterviewFeedback,
+  buildFallbackRecommendations,
+  buildFallbackResumeAnalysis,
+  buildFallbackRoadmap,
+  computeCareerCompatibility,
+} from './scoring.ts';
 import type {
-  AIProfileAnalysis,
-  CareerAssessment,
+  AIGenerationLog,
+  CareerComparisonReport,
+  CareerIntelligenceBrief,
   CareerRecommendation,
-  InterviewQuestion,
-  LearningResource,
-  MarketIntelligenceReport,
-  MentorMessage,
+  InterviewQuestionFeedback,
   ResumeAnalysisResult,
-  RoadmapMilestone,
-  SkillItem,
-  UserProfile,
+  RoadmapTask,
+  SavedRoadmap,
+  StudentWorkspace,
 } from '../src/types/career.ts';
 
 const MODEL = 'gemini-4-hydrogen';
 
-function getClient(): GoogleGenAI {
+function getClient(): GoogleGenAI | null {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
-    throw new Error(
-      'GEMINI_API_KEY is not configured. Please add your Gemini API key in Settings > Secrets.'
-    );
+    return null;
   }
   return new GoogleGenAI({
     apiKey,
@@ -32,742 +39,984 @@ function getClient(): GoogleGenAI {
   });
 }
 
-function parseJsonSafe<T>(raw: string | undefined, fallbackMsg: string): T {
-  if (!raw) throw new Error(fallbackMsg);
+async function withRetry<T>(
+  fn: () => Promise<T>,
+  maxRetries = 1,
+  timeoutMs = 22_000
+): Promise<T> {
+  let lastError: unknown;
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    try {
+      return await Promise.race([
+        fn(),
+        new Promise<T>((_, reject) =>
+          setTimeout(
+            () => reject(new Error(`AI request timed out after ${timeoutMs}ms`)),
+            timeoutMs
+          )
+        ),
+      ]);
+    } catch (err) {
+      lastError = err;
+      if (attempt < maxRetries) {
+        const delayMs = 350 * Math.pow(2, attempt);
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+      }
+    }
+  }
+  throw lastError;
+}
+
+function parseJsonStrict<T>(raw: string | undefined): T {
+  if (!raw) throw new Error('Empty AI response.');
   const cleaned = raw.trim().replace(/^```json\s*/i, '').replace(/```$/, '').trim();
   return JSON.parse(cleaned) as T;
 }
 
-export async function runCareerDiscovery(
-  name: string,
-  assessment: CareerAssessment,
-  existingSkillNames: string[]
+export async function explainTopRecommendations(
+  workspace: StudentWorkspace
 ): Promise<{
-  profileAnalysis: AIProfileAnalysis;
   recommendations: CareerRecommendation[];
-  skills: SkillItem[];
-  roadmap: RoadmapMilestone[];
-  learningHub: LearningResource[];
-  targetRole: string;
+  log: AIGenerationLog;
 }> {
+  const start = Date.now();
+  const top5 = computeCareerCompatibility(workspace).slice(0, 5);
   const ai = getClient();
-  const prompt = `Analyze this individual's career assessment and synthesize an explainable, hyper-personalized career clarity plan.
 
-User Name: ${name}
-Career Stage: ${assessment.stage}
-Education: ${assessment.education || 'Not specified'}
-Years of Experience: ${assessment.yearsExperience}
-Current Role: ${assessment.currentRole || 'None / Student'}
-Location Preference: ${assessment.location}
-Work Style Preferences: ${assessment.workStyle.join(', ') || 'Balanced'}
-Interests: ${assessment.interests.join(', ') || 'General'}
-Core Values: ${assessment.values.join(', ') || 'Growth and impact'}
-Preferred Industries: ${assessment.preferredIndustries.join(', ') || 'Cross-industry'}
-Weekly Learning Budget: ${assessment.weeklyLearningHours} hours/week
-Target Transition Timeline: ${assessment.targetTimelineMonths} months
-Goal Statement: ${assessment.careerGoalStatement || 'Seeking clarity on high-fit, high-growth roles'}
-Existing Self-Reported Skills: ${existingSkillNames.join(', ') || 'None specified yet'}
-
-Return a rich, realistic, non-generic career analysis with:
-1. profileAnalysis: archetype name, 2-sentence summary, 3 topStrengths, 3 blindSpots, and marketPositioning.
-2. recommendations: exactly 5 distinct, realistic career paths ranked by matchScore (0-100), with salaryRange, growthOutlook, demandLevel ('Very High' | 'High' | 'Emerging'), whyItMatches (specific to their profile), hiddenStrengthLeveraged, 2-3 keyOpportunities, 4-5 requiredSkills, and transitionDifficulty ('Direct Fit' | 'Moderate Pivot' | 'Stretch Transition').
-3. skills: 6-8 core technical, analytical, leadership, and domain skills comparing their likely currentLevel (1-5) vs targetLevel (1-5) for the #1 recommended career path, with marketDemand ('High' | 'Rising' | 'Core') and priority ('Critical' | 'Moderate' | 'Strength').
-4. roadmap: 6 concrete milestones (2 short_term 0-3m, 2 medium_term 3-12m, 2 long_term 1-5y) tailored to their weeklyLearningHours and targetTimelineMonths.
-5. learningHub: 4 specific, real-world courses, certifications, or practical projects matched to their critical skill gaps.`;
-
-  const response = await ai.models.generateContent({
-    model: MODEL,
-    contents: prompt,
-    config: {
-      systemInstruction:
-        'You are a world-class executive career strategist and labor market analyst. Give concrete, explainable, industry-grounded guidance rather than generic advice.',
-      responseMimeType: 'application/json',
-      responseSchema: {
-        type: Type.OBJECT,
-        properties: {
-          profileAnalysis: {
-            type: Type.OBJECT,
-            properties: {
-              archetype: { type: Type.STRING },
-              summary: { type: Type.STRING },
-              topStrengths: { type: Type.ARRAY, items: { type: Type.STRING } },
-              blindSpots: { type: Type.ARRAY, items: { type: Type.STRING } },
-              marketPositioning: { type: Type.STRING },
-            },
-            required: ['archetype', 'summary', 'topStrengths', 'blindSpots', 'marketPositioning'],
-          },
-          recommendations: {
-            type: Type.ARRAY,
-            items: {
-              type: Type.OBJECT,
-              properties: {
-                id: { type: Type.STRING },
-                title: { type: Type.STRING },
-                matchScore: { type: Type.INTEGER },
-                salaryRange: { type: Type.STRING },
-                growthOutlook: { type: Type.STRING },
-                demandLevel: { type: Type.STRING },
-                whyItMatches: { type: Type.STRING },
-                hiddenStrengthLeveraged: { type: Type.STRING },
-                keyOpportunities: { type: Type.ARRAY, items: { type: Type.STRING } },
-                requiredSkills: { type: Type.ARRAY, items: { type: Type.STRING } },
-                transitionDifficulty: { type: Type.STRING },
-              },
-              required: [
-                'id',
-                'title',
-                'matchScore',
-                'salaryRange',
-                'growthOutlook',
-                'demandLevel',
-                'whyItMatches',
-                'hiddenStrengthLeveraged',
-                'keyOpportunities',
-                'requiredSkills',
-                'transitionDifficulty',
-              ],
-            },
-          },
-          skills: {
-            type: Type.ARRAY,
-            items: {
-              type: Type.OBJECT,
-              properties: {
-                id: { type: Type.STRING },
-                name: { type: Type.STRING },
-                category: { type: Type.STRING },
-                currentLevel: { type: Type.INTEGER },
-                targetLevel: { type: Type.INTEGER },
-                marketDemand: { type: Type.STRING },
-                priority: { type: Type.STRING },
-              },
-              required: [
-                'id',
-                'name',
-                'category',
-                'currentLevel',
-                'targetLevel',
-                'marketDemand',
-                'priority',
-              ],
-            },
-          },
-          roadmap: {
-            type: Type.ARRAY,
-            items: {
-              type: Type.OBJECT,
-              properties: {
-                id: { type: Type.STRING },
-                horizon: { type: Type.STRING },
-                timeframeLabel: { type: Type.STRING },
-                title: { type: Type.STRING },
-                description: { type: Type.STRING },
-                skillsTargeted: { type: Type.ARRAY, items: { type: Type.STRING } },
-                deliverableProject: { type: Type.STRING },
-                recommendedCert: { type: Type.STRING },
-              },
-              required: [
-                'id',
-                'horizon',
-                'timeframeLabel',
-                'title',
-                'description',
-                'skillsTargeted',
-                'deliverableProject',
-              ],
-            },
-          },
-          learningHub: {
-            type: Type.ARRAY,
-            items: {
-              type: Type.OBJECT,
-              properties: {
-                id: { type: Type.STRING },
-                title: { type: Type.STRING },
-                provider: { type: Type.STRING },
-                type: { type: Type.STRING },
-                targetSkill: { type: Type.STRING },
-                duration: { type: Type.STRING },
-                level: { type: Type.STRING },
-                reason: { type: Type.STRING },
-              },
-              required: [
-                'id',
-                'title',
-                'provider',
-                'type',
-                'targetSkill',
-                'duration',
-                'level',
-                'reason',
-              ],
-            },
-          },
-        },
-        required: [
-          'profileAnalysis',
-          'recommendations',
-          'skills',
-          'roadmap',
-          'learningHub',
-        ],
+  if (!ai) {
+    return {
+      recommendations: buildFallbackRecommendations(workspace),
+      log: {
+        id: `log-${Date.now()}`,
+        feature: 'career_explanation',
+        provider: 'rule-based-fallback',
+        status: 'fallback',
+        latencyMs: Date.now() - start,
+        createdAt: new Date().toISOString(),
       },
-    },
-  });
-
-  const parsed = parseJsonSafe<{
-    profileAnalysis: Omit<AIProfileAnalysis, 'generatedAt'>;
-    recommendations: CareerRecommendation[];
-    skills: SkillItem[];
-    roadmap: Omit<RoadmapMilestone, 'completed'>[];
-    learningHub: Omit<LearningResource, 'status'>[];
-  }>(response.text, 'Failed to generate career discovery analysis.');
-
-  const now = new Date().toISOString();
-  const topTarget = parsed.recommendations[0]?.title || 'Target Career Path';
-
-  return {
-    profileAnalysis: { ...parsed.profileAnalysis, generatedAt: now },
-    recommendations: parsed.recommendations.slice(0, 5),
-    skills: parsed.skills.map((s, idx) => ({
-      ...s,
-      id: s.id || `sk-${idx + 1}`,
-      currentLevel: Math.min(5, Math.max(1, s.currentLevel)),
-      targetLevel: Math.min(5, Math.max(1, s.targetLevel)),
-      category: (['technical', 'analytical', 'leadership', 'domain'].includes(s.category)
-        ? s.category
-        : 'technical') as SkillItem['category'],
-      marketDemand: (['High', 'Rising', 'Core'].includes(s.marketDemand)
-        ? s.marketDemand
-        : 'High') as SkillItem['marketDemand'],
-      priority: (['Critical', 'Moderate', 'Strength'].includes(s.priority)
-        ? s.priority
-        : 'Moderate') as SkillItem['priority'],
-    })),
-    roadmap: parsed.roadmap.map((m, idx) => ({
-      ...m,
-      id: m.id || `rm-${idx + 1}`,
-      horizon: (['short_term', 'medium_term', 'long_term'].includes(m.horizon)
-        ? m.horizon
-        : 'short_term') as RoadmapMilestone['horizon'],
-      completed: false,
-    })),
-    learningHub: parsed.learningHub.map((l, idx) => ({
-      ...l,
-      id: l.id || `lr-${idx + 1}`,
-      type: (['Course', 'Certification', 'Project', 'Book'].includes(l.type)
-        ? l.type
-        : 'Course') as LearningResource['type'],
-      level: (['Beginner', 'Intermediate', 'Advanced'].includes(l.level)
-        ? l.level
-        : 'Intermediate') as LearningResource['level'],
-      status: 'not_started',
-    })),
-    targetRole: topTarget,
-  };
-}
-
-export async function analyzeSkillGapsForRole(
-  profile: UserProfile,
-  targetRole: string
-): Promise<{
-  skills: SkillItem[];
-  summary: string;
-  learningHub: LearningResource[];
-}> {
-  const ai = getClient();
-  const currentSkillsDesc =
-    profile.skills.length > 0
-      ? profile.skills.map((s) => `${s.name} (Level ${s.currentLevel}/5)`).join(', ')
-      : `${profile.assessment.currentRole || 'General'} background, ${profile.assessment.yearsExperience} yrs exp`;
-
-  const response = await ai.models.generateContent({
-    model: MODEL,
-    contents: `Perform an Intelligent Skill Gap Analysis for transitioning into "${targetRole}".
-Background: ${profile.assessment.education}, ${profile.assessment.yearsExperience} yrs in ${profile.assessment.currentRole || 'entry-level'}.
-Current Skills: ${currentSkillsDesc}.
-Return 7 industry-required technical and soft skills comparing currentLevel (1-5) vs targetLevel (1-5), a concise 2-sentence gap summary, and 4 recommended courses/certifications/projects.`,
-    config: {
-      responseMimeType: 'application/json',
-      responseSchema: {
-        type: Type.OBJECT,
-        properties: {
-          summary: { type: Type.STRING },
-          skills: {
-            type: Type.ARRAY,
-            items: {
-              type: Type.OBJECT,
-              properties: {
-                id: { type: Type.STRING },
-                name: { type: Type.STRING },
-                category: { type: Type.STRING },
-                currentLevel: { type: Type.INTEGER },
-                targetLevel: { type: Type.INTEGER },
-                marketDemand: { type: Type.STRING },
-                priority: { type: Type.STRING },
-              },
-              required: [
-                'id',
-                'name',
-                'category',
-                'currentLevel',
-                'targetLevel',
-                'marketDemand',
-                'priority',
-              ],
-            },
-          },
-          learningHub: {
-            type: Type.ARRAY,
-            items: {
-              type: Type.OBJECT,
-              properties: {
-                id: { type: Type.STRING },
-                title: { type: Type.STRING },
-                provider: { type: Type.STRING },
-                type: { type: Type.STRING },
-                targetSkill: { type: Type.STRING },
-                duration: { type: Type.STRING },
-                level: { type: Type.STRING },
-                reason: { type: Type.STRING },
-              },
-              required: [
-                'id',
-                'title',
-                'provider',
-                'type',
-                'targetSkill',
-                'duration',
-                'level',
-                'reason',
-              ],
-            },
-          },
-        },
-        required: ['summary', 'skills', 'learningHub'],
-      },
-    },
-  });
-
-  const parsed = parseJsonSafe<{
-    summary: string;
-    skills: SkillItem[];
-    learningHub: Omit<LearningResource, 'status'>[];
-  }>(response.text, 'Failed to analyze skill gaps.');
-
-  return {
-    summary: parsed.summary,
-    skills: parsed.skills.map((s, i) => ({
-      ...s,
-      id: s.id || `gap-${i + 1}`,
-      currentLevel: Math.min(5, Math.max(1, s.currentLevel)),
-      targetLevel: Math.min(5, Math.max(1, s.targetLevel)),
-      category: (['technical', 'analytical', 'leadership', 'domain'].includes(s.category)
-        ? s.category
-        : 'technical') as SkillItem['category'],
-      marketDemand: (['High', 'Rising', 'Core'].includes(s.marketDemand)
-        ? s.marketDemand
-        : 'High') as SkillItem['marketDemand'],
-      priority: (['Critical', 'Moderate', 'Strength'].includes(s.priority)
-        ? s.priority
-        : 'Moderate') as SkillItem['priority'],
-    })),
-    learningHub: parsed.learningHub.map((l, i) => ({
-      ...l,
-      id: l.id || `lr-gap-${i + 1}`,
-      type: (['Course', 'Certification', 'Project', 'Book'].includes(l.type)
-        ? l.type
-        : 'Course') as LearningResource['type'],
-      level: (['Beginner', 'Intermediate', 'Advanced'].includes(l.level)
-        ? l.level
-        : 'Intermediate') as LearningResource['level'],
-      status: 'not_started',
-    })),
-  };
-}
-
-export async function generateRoadmapForRole(
-  profile: UserProfile,
-  targetRole: string
-): Promise<RoadmapMilestone[]> {
-  const ai = getClient();
-  const gaps = profile.skills
-    .filter((s) => s.targetLevel > s.currentLevel)
-    .map((s) => `${s.name} (${s.currentLevel}->${s.targetLevel})`)
-    .join(', ');
-
-  const response = await ai.models.generateContent({
-    model: MODEL,
-    contents: `Generate a personalized career roadmap for ${profile.name} targeting "${targetRole}".
-Current Role: ${profile.assessment.currentRole || 'Student/Switcher'} (${profile.assessment.yearsExperience} yrs exp)
-Weekly Study Hours: ${profile.assessment.weeklyLearningHours} hrs/week
-Active Skill Gaps: ${gaps || 'Core role foundations'}
-Create 6 high-impact milestones: 2 in short_term (0-3 months), 2 in medium_term (3-12 months), 2 in long_term (1-5 years). Include concrete deliverable projects and recommended certifications where applicable.`,
-    config: {
-      responseMimeType: 'application/json',
-      responseSchema: {
-        type: Type.ARRAY,
-        items: {
-          type: Type.OBJECT,
-          properties: {
-            id: { type: Type.STRING },
-            horizon: { type: Type.STRING },
-            timeframeLabel: { type: Type.STRING },
-            title: { type: Type.STRING },
-            description: { type: Type.STRING },
-            skillsTargeted: { type: Type.ARRAY, items: { type: Type.STRING } },
-            deliverableProject: { type: Type.STRING },
-            recommendedCert: { type: Type.STRING },
-          },
-          required: [
-            'id',
-            'horizon',
-            'timeframeLabel',
-            'title',
-            'description',
-            'skillsTargeted',
-            'deliverableProject',
-          ],
-        },
-      },
-    },
-  });
-
-  const parsed = parseJsonSafe<Omit<RoadmapMilestone, 'completed'>[]>(
-    response.text,
-    'Failed to generate career roadmap.'
-  );
-  return parsed.map((m, idx) => ({
-    ...m,
-    id: m.id || `rm-gen-${idx + 1}`,
-    horizon: (['short_term', 'medium_term', 'long_term'].includes(m.horizon)
-      ? m.horizon
-      : 'short_term') as RoadmapMilestone['horizon'],
-    completed: false,
-  }));
-}
-
-export async function sendMentorMessage(
-  profile: UserProfile,
-  userMessage: string
-): Promise<string> {
-  const ai = getClient();
-  const gaps = profile.skills
-    .filter((s) => s.targetLevel > s.currentLevel)
-    .map((s) => `${s.name} (${s.currentLevel}/${s.targetLevel})`)
-    .join(', ');
-
-  const completedMilestones = profile.roadmap.filter((m) => m.completed).length;
-  const topMatches = profile.recommendations
-    .slice(0, 3)
-    .map((r) => `${r.title} (${r.matchScore}% match)`)
-    .join(', ');
-
-  const systemInstruction = `You are a dedicated 24/7 Executive AI Career Mentor for ${profile.name}.
-User Context:
-- Current Role: ${profile.assessment.currentRole || 'Early Career'} (${profile.assessment.yearsExperience} yrs, ${profile.assessment.education || 'N/A'})
-- Target Career: ${profile.targetRole}
-- Archetype: ${profile.profileAnalysis?.archetype || 'Exploring'}
-- Top Matches: ${topMatches || 'Pending assessment'}
-- Active Skill Gaps: ${gaps || 'None recorded'}
-- Roadmap Progress: ${completedMilestones}/${profile.roadmap.length} milestones completed
-- Weekly Learning Budget: ${profile.assessment.weeklyLearningHours} hrs/week
-
-Be warm, candid, specific, and practical. Reference their actual skills, matches, and roadmap progress. Keep answers crisp and actionable (use short structured paragraphs or bullet points, never vague platitudes).`;
-
-  const recentHistory = profile.mentorMessages.slice(-8).map((m) => ({
-    role: m.role === 'assistant' ? 'model' : 'user',
-    parts: [{ text: m.content }],
-  }));
-
-  const chat = ai.chats.create({
-    model: MODEL,
-    config: { systemInstruction },
-    history: recentHistory,
-  });
-
-  const result = await chat.sendMessage({ message: userMessage });
-  return result.text ?? 'I could not generate a response right now. Please try again.';
-}
-
-export async function fetchMarketIntelligence(
-  role: string,
-  location: string
-): Promise<MarketIntelligenceReport> {
-  const ai = getClient();
-
-  // First: grounded search call to gather real-time web market intelligence
-  const groundedResponse = await ai.models.generateContent({
-    model: MODEL,
-    contents: `Research current 2025-2026 hiring market intelligence for "${role}" in "${location}". Include: current job demand and hiring volume, realistic total compensation / salary benchmarks, emerging trends and evolving role requirements, top in-demand technical and soft skills, and notable companies actively hiring for this role.`,
-    config: {
-      tools: [{ googleSearch: {} }],
-    },
-  });
-
-  const groundedText = groundedResponse.text ?? '';
-  const chunks =
-    groundedResponse.candidates?.[0]?.groundingMetadata?.groundingChunks ?? [];
-  const sources: { title: string; uri: string }[] = [];
-  for (const c of chunks) {
-    if (c.web?.uri && c.web.title) {
-      if (!sources.some((s) => s.uri === c.web?.uri)) {
-        sources.push({ title: c.web.title, uri: c.web.uri });
-      }
-    }
+    };
   }
 
-  // Second: structure the grounded findings cleanly into our dashboard schema
-  const structuredResponse = await ai.models.generateContent({
-    model: MODEL,
-    contents: `Extract structured career intelligence from this grounded market research for "${role}" in "${location}":\n\n${groundedText}`,
-    config: {
-      responseMimeType: 'application/json',
-      responseSchema: {
-        type: Type.OBJECT,
-        properties: {
-          demandSummary: { type: Type.STRING },
-          salaryInsights: { type: Type.STRING },
-          emergingTrends: { type: Type.ARRAY, items: { type: Type.STRING } },
-          topInDemandSkills: { type: Type.ARRAY, items: { type: Type.STRING } },
-          hiringCompanies: { type: Type.ARRAY, items: { type: Type.STRING } },
-          actionableTakeaway: { type: Type.STRING },
-        },
-        required: [
-          'demandSummary',
-          'salaryInsights',
-          'emergingTrends',
-          'topInDemandSkills',
-          'hiringCompanies',
-          'actionableTakeaway',
-        ],
+  try {
+    const summaryPayload = top5.map(({ career, breakdown }) => ({
+      careerId: career.id,
+      title: career.title,
+      domain: career.domain,
+      computedCompatibilityScore: breakdown.totalScore,
+      subScores: {
+        interest: breakdown.interestScore,
+        skill: breakdown.skillScore,
+        goal: breakdown.goalScore,
+        education: breakdown.educationScore,
       },
-    },
-  });
+      requiredSkills: career.skillRequirements.map((r) => `${r.skillName} (${r.requiredLevel}/5)`),
+    }));
 
-  const parsed = parseJsonSafe<
-    Omit<MarketIntelligenceReport, 'role' | 'location' | 'sources' | 'fetchedAt'>
-  >(structuredResponse.text, 'Failed to structure market intelligence.');
+    const response = await withRetry(() =>
+      ai.models.generateContent({
+        model: MODEL,
+        contents: `Interpret this college student's profile and explain why each of these 5 pre-scored careers matches or stretches their profile.
+CRITICAL RULES:
+- Do NOT invent or alter compatibility numbers; refer to the provided computedCompatibilityScore values honestly.
+- Do NOT promise salaries, job placements, or guaranteed success.
 
-  return {
-    role,
-    location,
-    ...parsed,
-    sources: sources.slice(0, 6),
-    fetchedAt: new Date().toISOString(),
-  };
-}
+Student Context (non-PII):
+- Branch & Year: ${workspace.branch || 'Undecided'}, ${workspace.yearOfStudy}
+- Education: ${workspace.educationBackground || 'Undergraduate'}
+- Interests: ${workspace.interests.join(', ') || 'General'}
+- Skills: ${workspace.skills.map((s) => `${s.name} (${s.proficiency}/5)`).join(', ')}
+- DNA Ratings: Tech ${workspace.dna.technicalInterest}/5, Creative ${workspace.dna.creativeInterest}/5, Analytical ${workspace.dna.analyticalThinking}/5, Comm ${workspace.dna.communicationAbility}/5, Leadership ${workspace.dna.leadershipPreference}/5
+- Problem Solving Style: ${workspace.dna.problemSolvingPreference}
+- Long-term Aspiration: ${workspace.longTermGoals || workspace.dna.careerAspiration || 'Exploring paths'}
 
-export async function analyzeResumeAndJob(
-  resumeText: string,
-  jobDescription: string,
-  targetRole: string
-): Promise<ResumeAnalysisResult> {
-  const ai = getClient();
-  const response = await ai.models.generateContent({
-    model: MODEL,
-    contents: `Analyze this resume against the target role "${targetRole}" and job description.
-
-RESUME:
-${resumeText.slice(0, 8000)}
-
-TARGET JOB DESCRIPTION:
-${jobDescription.slice(0, 6000) || `Standard senior/mid-level expectations for ${targetRole}`}
-
-Provide an honest ATS compatibility score (0-100), matched keywords, missing high-priority keywords, key strengths, 3 specific section-by-section improvements, and 3 upgraded high-impact resume bullet rewrites tailored to this target role.`,
-    config: {
-      responseMimeType: 'application/json',
-      responseSchema: {
-        type: Type.OBJECT,
-        properties: {
-          atsScore: { type: Type.INTEGER },
-          matchedKeywords: { type: Type.ARRAY, items: { type: Type.STRING } },
-          missingKeywords: { type: Type.ARRAY, items: { type: Type.STRING } },
-          strengths: { type: Type.ARRAY, items: { type: Type.STRING } },
-          improvements: {
+Pre-Scored Top 5 Careers:
+${JSON.stringify(summaryPayload, null, 2)}`,
+        config: {
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          systemInstruction:
+            'You are an honest, encouraging college career advisor. Return valid JSON explaining each of the 5 careerIds provided.',
+          responseMimeType: 'application/json',
+          responseSchema: {
             type: Type.ARRAY,
             items: {
               type: Type.OBJECT,
               properties: {
-                section: { type: Type.STRING },
-                issue: { type: Type.STRING },
-                suggestion: { type: Type.STRING },
+                careerId: { type: Type.STRING },
+                reasonsForRecommendation: { type: Type.ARRAY, items: { type: Type.STRING } },
+                relevantStrengths: { type: Type.ARRAY, items: { type: Type.STRING } },
+                skillGaps: { type: Type.ARRAY, items: { type: Type.STRING } },
+                suggestedNextSteps: { type: Type.ARRAY, items: { type: Type.STRING } },
               },
-              required: ['section', 'issue', 'suggestion'],
+              required: [
+                'careerId',
+                'reasonsForRecommendation',
+                'relevantStrengths',
+                'skillGaps',
+                'suggestedNextSteps',
+              ],
             },
           },
-          rewrittenBullets: { type: Type.ARRAY, items: { type: Type.STRING } },
         },
-        required: [
-          'atsScore',
-          'matchedKeywords',
-          'missingKeywords',
-          'strengths',
-          'improvements',
-          'rewrittenBullets',
-        ],
+      })
+    );
+
+    const parsed = parseJsonStrict<
+      {
+        careerId: string;
+        reasonsForRecommendation: string[];
+        relevantStrengths: string[];
+        skillGaps: string[];
+        suggestedNextSteps: string[];
+      }[]
+    >(response.text);
+
+    const byId = new Map(parsed.map((item) => [item.careerId, item]));
+    const fallbackRecs = buildFallbackRecommendations(workspace);
+
+    const merged: CareerRecommendation[] = top5.map(({ career, breakdown }, idx) => {
+      const aiItem = byId.get(career.id);
+      const fb = fallbackRecs[idx];
+      return {
+        careerId: career.id,
+        title: career.title,
+        domain: career.domain,
+        breakdown,
+        explanationSource: aiItem ? 'ai' : 'rule-based-fallback',
+        reasonsForRecommendation: aiItem?.reasonsForRecommendation?.length
+          ? aiItem.reasonsForRecommendation.slice(0, 3)
+          : fb.reasonsForRecommendation,
+        relevantStrengths: aiItem?.relevantStrengths?.length
+          ? aiItem.relevantStrengths.slice(0, 3)
+          : fb.relevantStrengths,
+        skillGaps: aiItem?.skillGaps?.length
+          ? aiItem.skillGaps.slice(0, 3)
+          : fb.skillGaps,
+        suggestedNextSteps: aiItem?.suggestedNextSteps?.length
+          ? aiItem.suggestedNextSteps.slice(0, 3)
+          : fb.suggestedNextSteps,
+        uncertaintyNote:
+          'Compatibility scores are calculated deterministically from your profile inputs and configured weights—never as a guarantee of career outcomes.',
+      };
+    });
+
+    return {
+      recommendations: merged,
+      log: {
+        id: `log-${Date.now()}`,
+        feature: 'career_explanation',
+        provider: 'gemini',
+        status: 'success',
+        latencyMs: Date.now() - start,
+        createdAt: new Date().toISOString(),
       },
-    },
-  });
+    };
+  } catch (err) {
+    console.warn('[AI Fallback - Career Explanation]', err);
+    return {
+      recommendations: buildFallbackRecommendations(workspace),
+      log: {
+        id: `log-${Date.now()}`,
+        feature: 'career_explanation',
+        provider: 'rule-based-fallback',
+        status: 'fallback',
+        latencyMs: Date.now() - start,
+        createdAt: new Date().toISOString(),
+      },
+    };
+  }
+}
 
-  const parsed = parseJsonSafe<
-    Omit<ResumeAnalysisResult, 'id' | 'targetRole' | 'analyzedAt'>
-  >(response.text, 'Failed to analyze resume.');
+export async function generatePersonalizedRoadmap(
+  workspace: StudentWorkspace,
+  careerId: string
+): Promise<{ roadmap: SavedRoadmap; log: AIGenerationLog }> {
+  const start = Date.now();
+  const career =
+    CAREER_CATALOG.find((c) => c.id === careerId) || CAREER_CATALOG[0];
+  const ai = getClient();
 
-  return {
-    id: `res-${Date.now()}`,
-    targetRole,
-    atsScore: Math.min(100, Math.max(0, parsed.atsScore)),
-    matchedKeywords: parsed.matchedKeywords,
-    missingKeywords: parsed.missingKeywords,
-    strengths: parsed.strengths,
-    improvements: parsed.improvements,
-    rewrittenBullets: parsed.rewrittenBullets,
-    analyzedAt: new Date().toISOString(),
+  const buildFallbackResult = () => {
+    const fb = buildFallbackRoadmap(workspace, career);
+    const roadmap: SavedRoadmap = {
+      id: `rm-${Date.now()}`,
+      careerId: career.id,
+      careerTitle: career.title,
+      title: `${career.title} Plan (${workspace.yearOfStudy})`,
+      createdAt: new Date().toISOString(),
+      source: 'rule-based-fallback',
+      summary: fb.summary,
+      tasks: fb.tasks,
+    };
+    return {
+      roadmap,
+      log: {
+        id: `log-${Date.now()}`,
+        feature: 'roadmap_generation' as const,
+        provider: 'rule-based-fallback' as const,
+        status: 'fallback' as const,
+        latencyMs: Date.now() - start,
+        createdAt: new Date().toISOString(),
+      },
+    };
   };
-}
 
-export async function generateMockInterviewQuestions(
-  targetRole: string,
-  category: 'Behavioral' | 'Technical' | 'Strategy',
-  profile: UserProfile
-): Promise<InterviewQuestion[]> {
-  const ai = getClient();
-  const response = await ai.models.generateContent({
-    model: MODEL,
-    contents: `Generate 3 realistic, challenging ${category} interview questions for a candidate applying to "${targetRole}".
-Candidate background: ${profile.assessment.yearsExperience} years experience as ${profile.assessment.currentRole || 'student/switcher'}.
-For each question, include whatInterviewersLookFor.`,
-    config: {
-      responseMimeType: 'application/json',
-      responseSchema: {
-        type: Type.ARRAY,
-        items: {
-          type: Type.OBJECT,
-          properties: {
-            id: { type: Type.STRING },
-            category: { type: Type.STRING },
-            question: { type: Type.STRING },
-            whatInterviewersLookFor: { type: Type.STRING },
+  if (!ai) {
+    return buildFallbackResult();
+  }
+
+  try {
+    const skillContext = career.skillRequirements
+      .map((req) => {
+        const current =
+          workspace.skills.find(
+            (s) => s.name.toLowerCase() === req.skillName.toLowerCase()
+          )?.proficiency ?? 1;
+        return `${req.skillName}: current ${current}/5 vs target ${req.requiredLevel}/5 (${req.priority})`;
+      })
+      .join('; ');
+
+    const response = await withRetry(() =>
+      ai.models.generateContent({
+        model: MODEL,
+        contents: `Generate a personalized, practical 6-task learning roadmap for a ${workspace.yearOfStudy} ${workspace.branch || 'college'} student aiming for "${career.title}".
+Skill Gaps: ${skillContext}
+Long-term Goal: ${workspace.longTermGoals || workspace.dna.careerAspiration || 'Internship & strong portfolio'}
+Learning & Accessibility Preference: ${workspace.accessibility?.learningFormat || 'All Formats'} (${workspace.accessibility?.workplacePreference || 'Flexible / Standard'})
+
+Organize into 3 horizons:
+- 2 tasks in horizon "0-3 months" (Short-Term Foundations)
+- 3 tasks in horizon "3-12 months" (Medium-Term Applied Projects & Internship Readiness)
+- 1 task in horizon "1-5 years" (Long-Term Specialization & Leadership)
+Include concrete practical projects, recommended resources matching their learning preference, and verifiable completion criteria.`,
+        config: {
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              title: { type: Type.STRING },
+              summary: { type: Type.STRING },
+              tasks: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    stageTitle: { type: Type.STRING },
+                    timeframe: { type: Type.STRING },
+                    horizon: { type: Type.STRING },
+                    title: { type: Type.STRING },
+                    skillObjective: { type: Type.STRING },
+                    practicalProject: { type: Type.STRING },
+                    recommendedResource: { type: Type.STRING },
+                    completionCriteria: { type: Type.STRING },
+                  },
+                  required: [
+                    'stageTitle',
+                    'timeframe',
+                    'horizon',
+                    'title',
+                    'skillObjective',
+                    'practicalProject',
+                    'recommendedResource',
+                    'completionCriteria',
+                  ],
+                },
+              },
+            },
+            required: ['title', 'summary', 'tasks'],
           },
-          required: ['id', 'category', 'question', 'whatInterviewersLookFor'],
         },
-      },
-    },
-  });
+      })
+    );
 
-  const parsed = parseJsonSafe<InterviewQuestion[]>(
-    response.text,
-    'Failed to generate interview questions.'
-  );
-  return parsed.map((q, idx) => ({
-    ...q,
-    id: q.id || `iq-${Date.now()}-${idx}`,
-    category,
-  }));
+    const parsed = parseJsonStrict<{
+      title: string;
+      summary: string;
+      tasks: Omit<RoadmapTask, 'id' | 'completed'>[];
+    }>(response.text);
+
+    if (!Array.isArray(parsed.tasks) || parsed.tasks.length === 0) {
+      throw new Error('Invalid roadmap task array.');
+    }
+
+    const roadmap: SavedRoadmap = {
+      id: `rm-${Date.now()}`,
+      careerId: career.id,
+      careerTitle: career.title,
+      title: parsed.title || `${career.title} Plan`,
+      createdAt: new Date().toISOString(),
+      source: 'ai',
+      summary: parsed.summary,
+      tasks: parsed.tasks.slice(0, 8).map((t, idx) => ({
+        ...t,
+        id: `task-${Date.now()}-${idx}`,
+        completed: false,
+      })),
+    };
+
+    return {
+      roadmap,
+      log: {
+        id: `log-${Date.now()}`,
+        feature: 'roadmap_generation',
+        provider: 'gemini',
+        status: 'success',
+        latencyMs: Date.now() - start,
+        createdAt: new Date().toISOString(),
+      },
+    };
+  } catch (err) {
+    console.warn('[AI Fallback - Roadmap Generation]', err);
+    return buildFallbackResult();
+  }
 }
 
-export async function evaluateMockAnswer(
-  targetRole: string,
-  question: string,
-  answer: string
-): Promise<{ score: number; feedback: string; improvedAnswer: string }> {
+export async function compareThreeCareers(
+  workspace: StudentWorkspace,
+  careerIds: [string, string, string]
+): Promise<{ report: CareerComparisonReport; log: AIGenerationLog }> {
+  const start = Date.now();
+  const base = buildFallbackComparison(workspace, careerIds);
   const ai = getClient();
-  const response = await ai.models.generateContent({
-    model: MODEL,
-    contents: `Evaluate this candidate's mock interview response for "${targetRole}".
-Question: ${question}
-Candidate Answer: ${answer.slice(0, 4000)}
+
+  const disclaimer =
+    'Compatibility scores reflect transparent alignment with your current profile inputs—never salary guarantees, job placement promises, or certain future outcomes.';
+
+  if (!ai) {
+    return {
+      report: {
+        id: `comp-${Date.now()}`,
+        careerIds,
+        columns: base.columns,
+        aiDifferenceSummary: base.aiDifferenceSummary,
+        decisionLens: base.decisionLens,
+        source: 'rule-based-fallback',
+        disclaimer,
+        generatedAt: new Date().toISOString(),
+      },
+      log: {
+        id: `log-${Date.now()}`,
+        feature: 'future_path_simulator',
+        provider: 'rule-based-fallback',
+        status: 'fallback',
+        latencyMs: Date.now() - start,
+        createdAt: new Date().toISOString(),
+      },
+    };
+  }
+
+  try {
+    const context = base.columns.map((c) => ({
+      title: c.title,
+      compatibilityScore: c.compatibilityScore,
+      subScores: c.breakdown,
+      technicalSkills: c.requiredTechnicalSkills,
+      softSkills: c.requiredSoftSkills,
+      tradeoffs: c.challengesAndTradeoffs,
+    }));
+
+    const response = await withRetry(() =>
+      ai.models.generateContent({
+        model: MODEL,
+        contents: `Compare these 3 career paths for a ${workspace.yearOfStudy} ${workspace.branch || 'college'} student.
+Student interests: ${workspace.interests.join(', ') || 'General'}
+Problem-solving preference: ${workspace.dna.problemSolvingPreference}
+Preferred environment: ${workspace.dna.preferredEnvironment}
+
+Paths & Deterministic Compatibility:
+${JSON.stringify(context, null, 2)}
 
 Provide:
-- score (0-100)
-- feedback (2-3 constructive sentences noting strengths and specific gaps)
-- improvedAnswer (a concise, executive-grade STAR or structured rewrite showing how to elevate the response)`,
-    config: {
-      responseMimeType: 'application/json',
-      responseSchema: {
-        type: Type.OBJECT,
-        properties: {
-          score: { type: Type.INTEGER },
-          feedback: { type: Type.STRING },
-          improvedAnswer: { type: Type.STRING },
-        },
-        required: ['score', 'feedback', 'improvedAnswer'],
-      },
-    },
-  });
+1. aiDifferenceSummary: 3-4 crisp sentences explaining how these three paths differ day-to-day, why their compatibility scores differ, and what trade-offs the student should weigh.
+2. decisionLens: 3 concise "Choose X if..." decision rules tailored to this student.
 
-  const parsed = parseJsonSafe<{
-    score: number;
-    feedback: string;
-    improvedAnswer: string;
-  }>(response.text, 'Failed to evaluate answer.');
-
-  return {
-    score: Math.min(100, Math.max(0, parsed.score)),
-    feedback: parsed.feedback,
-    improvedAnswer: parsed.improvedAnswer,
-  };
-}
-
-export async function generateLearningRecommendations(
-  profile: UserProfile,
-  targetRole: string
-): Promise<LearningResource[]> {
-  const ai = getClient();
-  const gaps = profile.skills
-    .filter((s) => s.targetLevel > s.currentLevel)
-    .map((s) => s.name)
-    .join(', ');
-
-  const response = await ai.models.generateContent({
-    model: MODEL,
-    contents: `Recommend 5 high-ROI courses, certifications, books, and hands-on capstone projects for someone targeting "${targetRole}" with skill gaps in: ${gaps || 'core domain skills'}.
-Weekly availability: ${profile.assessment.weeklyLearningHours} hours/week.`,
-    config: {
-      responseMimeType: 'application/json',
-      responseSchema: {
-        type: Type.ARRAY,
-        items: {
-          type: Type.OBJECT,
-          properties: {
-            id: { type: Type.STRING },
-            title: { type: Type.STRING },
-            provider: { type: Type.STRING },
-            type: { type: Type.STRING },
-            targetSkill: { type: Type.STRING },
-            duration: { type: Type.STRING },
-            level: { type: Type.STRING },
-            reason: { type: Type.STRING },
+CRITICAL: Do NOT mention salaries, compensation numbers, or guaranteed job placements.`,
+        config: {
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              aiDifferenceSummary: { type: Type.STRING },
+              decisionLens: { type: Type.ARRAY, items: { type: Type.STRING } },
+            },
+            required: ['aiDifferenceSummary', 'decisionLens'],
           },
-          required: [
-            'id',
-            'title',
-            'provider',
-            'type',
-            'targetSkill',
-            'duration',
-            'level',
-            'reason',
-          ],
         },
-      },
-    },
-  });
+      })
+    );
 
-  const parsed = parseJsonSafe<Omit<LearningResource, 'status'>[]>(
-    response.text,
-    'Failed to generate learning recommendations.'
-  );
-  return parsed.map((l, idx) => ({
-    ...l,
-    id: l.id || `lr-ai-${Date.now()}-${idx}`,
-    type: (['Course', 'Certification', 'Project', 'Book'].includes(l.type)
-      ? l.type
-      : 'Course') as LearningResource['type'],
-    level: (['Beginner', 'Intermediate', 'Advanced'].includes(l.level)
-      ? l.level
-      : 'Intermediate') as LearningResource['level'],
-    status: 'not_started',
-  }));
+    const parsed = parseJsonStrict<{
+      aiDifferenceSummary: string;
+      decisionLens: string[];
+    }>(response.text);
+
+    return {
+      report: {
+        id: `comp-${Date.now()}`,
+        careerIds,
+        columns: base.columns,
+        aiDifferenceSummary:
+          parsed.aiDifferenceSummary || base.aiDifferenceSummary,
+        decisionLens:
+          parsed.decisionLens?.length > 0
+            ? parsed.decisionLens.slice(0, 3)
+            : base.decisionLens,
+        source: 'ai',
+        disclaimer,
+        generatedAt: new Date().toISOString(),
+      },
+      log: {
+        id: `log-${Date.now()}`,
+        feature: 'future_path_simulator',
+        provider: 'gemini',
+        status: 'success',
+        latencyMs: Date.now() - start,
+        createdAt: new Date().toISOString(),
+      },
+    };
+  } catch (err) {
+    console.warn('[AI Fallback - Future Path Simulator]', err);
+    return {
+      report: {
+        id: `comp-${Date.now()}`,
+        careerIds,
+        columns: base.columns,
+        aiDifferenceSummary: base.aiDifferenceSummary,
+        decisionLens: base.decisionLens,
+        source: 'rule-based-fallback',
+        disclaimer,
+        generatedAt: new Date().toISOString(),
+      },
+      log: {
+        id: `log-${Date.now()}`,
+        feature: 'future_path_simulator',
+        provider: 'rule-based-fallback',
+        status: 'fallback',
+        latencyMs: Date.now() - start,
+        createdAt: new Date().toISOString(),
+      },
+    };
+  }
 }
+
+export async function askCareerAssistant(
+  workspace: StudentWorkspace,
+  question: string
+): Promise<{
+  content: string;
+  followUpQuestions: string[];
+  source: 'ai' | 'rule-based-fallback';
+  log: AIGenerationLog;
+}> {
+  const start = Date.now();
+  const ai = getClient();
+
+  if (!ai) {
+    const fb = buildFallbackAssistantReply(workspace, question);
+    return {
+      ...fb,
+      source: 'rule-based-fallback',
+      log: {
+        id: `log-${Date.now()}`,
+        feature: 'career_assistant',
+        provider: 'rule-based-fallback',
+        status: 'fallback',
+        latencyMs: Date.now() - start,
+        createdAt: new Date().toISOString(),
+      },
+    };
+  }
+
+  try {
+    const target =
+      CAREER_CATALOG.find((c) => c.id === workspace.targetCareerId) ||
+      CAREER_CATALOG[0];
+    const activeRoadmap = workspace.roadmaps.find(
+      (r) => r.id === workspace.activeRoadmapId
+    );
+    const completedTasks =
+      activeRoadmap?.tasks.filter((t) => t.completed).length ?? 0;
+    const totalTasks = activeRoadmap?.tasks.length ?? 0;
+
+    const systemInstruction = `You are CareerCompass AI Assistant, a supportive and practical career mentor for college students.
+Student Profile (no PII):
+- Branch & Year: ${workspace.branch || 'Undecided'}, ${workspace.yearOfStudy}
+- Education: ${workspace.educationBackground || 'Undergraduate'}
+- Interests: ${workspace.interests.join(', ') || 'Exploring'}
+- Skills: ${workspace.skills.map((s) => `${s.name} (${s.proficiency}/5)`).join(', ')}
+- Top Recommendations: ${workspace.recommendations.slice(0, 3).map((r) => `${r.title} (${r.breakdown.totalScore}%)`).join(', ') || 'Pending'}
+- Active Target Career: ${target.title}
+- Roadmap Progress: ${completedTasks}/${totalTasks} tasks complete
+
+Strict Integrity Rules:
+1. Reference the student's actual skills, year of study, and roadmap progress.
+2. Do NOT claim real-time live job market counts, hiring statistics, or guaranteed salaries/placements since no live job-board feed is connected. State that limitation honestly if asked about live market openings.
+3. Return structured JSON with "content" (concise, actionable response) and "followUpQuestions" (2-3 relevant next questions).`;
+
+    const historyText = workspace.messages
+      .slice(-6)
+      .map((m) => `${m.role === 'user' ? 'Student' : 'Assistant'}: ${m.content}`)
+      .join('\n');
+
+    const response = await withRetry(() =>
+      ai.models.generateContent({
+        model: MODEL,
+        contents: `${historyText ? `Recent conversation:\n${historyText}\n\n` : ''}Current Student Question: ${question}`,
+        config: {
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          systemInstruction,
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              content: { type: Type.STRING },
+              followUpQuestions: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+              },
+            },
+            required: ['content', 'followUpQuestions'],
+          },
+        },
+      })
+    );
+
+    const parsed = parseJsonStrict<{
+      content: string;
+      followUpQuestions: string[];
+    }>(response.text);
+
+    return {
+      content: parsed.content,
+      followUpQuestions: parsed.followUpQuestions?.slice(0, 3) ?? [],
+      source: 'ai',
+      log: {
+        id: `log-${Date.now()}`,
+        feature: 'career_assistant',
+        provider: 'gemini',
+        status: 'success',
+        latencyMs: Date.now() - start,
+        createdAt: new Date().toISOString(),
+      },
+    };
+  } catch (err) {
+    console.warn('[AI Fallback - Assistant]', err);
+    const fb = buildFallbackAssistantReply(workspace, question);
+    return {
+      ...fb,
+      source: 'rule-based-fallback',
+      log: {
+        id: `log-${Date.now()}`,
+        feature: 'career_assistant',
+        provider: 'rule-based-fallback',
+        status: 'fallback',
+        latencyMs: Date.now() - start,
+        createdAt: new Date().toISOString(),
+      },
+    };
+  }
+}
+
+export async function analyzeResumeAndMatch(
+  workspace: StudentWorkspace,
+  careerId: string,
+  resumeText: string,
+  jobDescription?: string
+): Promise<{ analysis: ResumeAnalysisResult; log: AIGenerationLog }> {
+  const start = Date.now();
+  const career =
+    CAREER_CATALOG.find((c) => c.id === careerId) || CAREER_CATALOG[0];
+  const deterministic = buildFallbackResumeAnalysis(
+    career,
+    resumeText,
+    jobDescription
+  );
+  const ai = getClient();
+
+  if (!ai) {
+    return {
+      analysis: {
+        id: `res-${Date.now()}`,
+        targetCareerId: career.id,
+        targetCareerTitle: career.title,
+        ...deterministic,
+        source: 'rule-based-fallback',
+        analyzedAt: new Date().toISOString(),
+      },
+      log: {
+        id: `log-${Date.now()}`,
+        feature: 'resume_analysis',
+        provider: 'rule-based-fallback',
+        status: 'fallback',
+        latencyMs: Date.now() - start,
+        createdAt: new Date().toISOString(),
+      },
+    };
+  }
+
+  try {
+    const response = await withRetry(() =>
+      ai.models.generateContent({
+        model: MODEL,
+        contents: `Analyze this college student's resume draft for "${career.title}".
+Student Year & Branch: ${workspace.yearOfStudy}, ${workspace.branch || 'College Student'}
+Deterministic Keyword Coverage Score: ${deterministic.keywordMatchScore}%
+Matched Keywords: ${deterministic.matchedKeywords.join(', ') || 'None'}
+Missing Keywords: ${deterministic.missingKeywords.join(', ') || 'None'}
+${jobDescription ? `Target Job Description Excerpt:\n${jobDescription.slice(0, 1200)}\n` : ''}
+Resume Text:
+${resumeText.slice(0, 4000)}
+
+Rules:
+- Never fabricate metrics or experience the student did not state; offer realistic bullet rewrite templates using placeholders like [X%] if metrics are missing.
+- Keep strengths, improvements, and bulletRewrites specific and practical for a college applicant.`,
+        config: {
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              strengths: { type: Type.ARRAY, items: { type: Type.STRING } },
+              improvements: { type: Type.ARRAY, items: { type: Type.STRING } },
+              bulletRewrites: { type: Type.ARRAY, items: { type: Type.STRING } },
+              atsNotes: { type: Type.STRING },
+            },
+            required: ['strengths', 'improvements', 'bulletRewrites', 'atsNotes'],
+          },
+        },
+      })
+    );
+
+    const parsed = parseJsonStrict<{
+      strengths: string[];
+      improvements: string[];
+      bulletRewrites: string[];
+      atsNotes: string;
+    }>(response.text);
+
+    return {
+      analysis: {
+        id: `res-${Date.now()}`,
+        targetCareerId: career.id,
+        targetCareerTitle: career.title,
+        keywordMatchScore: deterministic.keywordMatchScore,
+        matchedKeywords: deterministic.matchedKeywords,
+        missingKeywords: deterministic.missingKeywords,
+        strengths: parsed.strengths?.slice(0, 4) ?? deterministic.strengths,
+        improvements:
+          parsed.improvements?.slice(0, 4) ?? deterministic.improvements,
+        bulletRewrites:
+          parsed.bulletRewrites?.slice(0, 3) ?? deterministic.bulletRewrites,
+        atsNotes: parsed.atsNotes || deterministic.atsNotes,
+        source: 'ai',
+        analyzedAt: new Date().toISOString(),
+      },
+      log: {
+        id: `log-${Date.now()}`,
+        feature: 'resume_analysis',
+        provider: 'gemini',
+        status: 'success',
+        latencyMs: Date.now() - start,
+        createdAt: new Date().toISOString(),
+      },
+    };
+  } catch (err) {
+    console.warn('[AI Fallback - Resume Analysis]', err);
+    return {
+      analysis: {
+        id: `res-${Date.now()}`,
+        targetCareerId: career.id,
+        targetCareerTitle: career.title,
+        ...deterministic,
+        source: 'rule-based-fallback',
+        analyzedAt: new Date().toISOString(),
+      },
+      log: {
+        id: `log-${Date.now()}`,
+        feature: 'resume_analysis',
+        provider: 'rule-based-fallback',
+        status: 'fallback',
+        latencyMs: Date.now() - start,
+        createdAt: new Date().toISOString(),
+      },
+    };
+  }
+}
+
+export async function evaluateMockInterview(
+  workspace: StudentWorkspace,
+  careerId: string,
+  mode: 'Technical' | 'Behavioral' | 'Project Walkthrough',
+  question: string,
+  answer: string
+): Promise<{ session: InterviewQuestionFeedback; log: AIGenerationLog }> {
+  const start = Date.now();
+  const career =
+    CAREER_CATALOG.find((c) => c.id === careerId) || CAREER_CATALOG[0];
+  const fb = buildFallbackInterviewFeedback(career, mode, question, answer);
+  const ai = getClient();
+
+  if (!ai) {
+    return {
+      session: {
+        id: `int-${Date.now()}`,
+        careerId: career.id,
+        careerTitle: career.title,
+        mode,
+        question,
+        studentAnswer: answer,
+        ...fb,
+        source: 'rule-based-fallback',
+        createdAt: new Date().toISOString(),
+      },
+      log: {
+        id: `log-${Date.now()}`,
+        feature: 'mock_interview',
+        provider: 'rule-based-fallback',
+        status: 'fallback',
+        latencyMs: Date.now() - start,
+        createdAt: new Date().toISOString(),
+      },
+    };
+  }
+
+  try {
+    const response = await withRetry(() =>
+      ai.models.generateContent({
+        model: MODEL,
+        contents: `Evaluate this ${workspace.yearOfStudy} student's mock interview response for "${career.title}" (${mode} round).
+Question: ${question}
+Student Answer: ${answer.slice(0, 2500)}
+
+Provide honest, constructive rubric scores (clarityScore 1-10, depthScore 1-10), specific feedback, a stronger framing template, and one natural follow-up question.`,
+        config: {
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              clarityScore: { type: Type.NUMBER },
+              depthScore: { type: Type.NUMBER },
+              feedback: { type: Type.STRING },
+              suggestedFraming: { type: Type.STRING },
+              followUpQuestion: { type: Type.STRING },
+            },
+            required: [
+              'clarityScore',
+              'depthScore',
+              'feedback',
+              'suggestedFraming',
+              'followUpQuestion',
+            ],
+          },
+        },
+      })
+    );
+
+    const parsed = parseJsonStrict<{
+      clarityScore: number;
+      depthScore: number;
+      feedback: string;
+      suggestedFraming: string;
+      followUpQuestion: string;
+    }>(response.text);
+
+    return {
+      session: {
+        id: `int-${Date.now()}`,
+        careerId: career.id,
+        careerTitle: career.title,
+        mode,
+        question,
+        studentAnswer: answer,
+        clarityScore: Math.min(10, Math.max(1, Math.round(parsed.clarityScore || fb.clarityScore))),
+        depthScore: Math.min(10, Math.max(1, Math.round(parsed.depthScore || fb.depthScore))),
+        feedback: parsed.feedback || fb.feedback,
+        suggestedFraming: parsed.suggestedFraming || fb.suggestedFraming,
+        followUpQuestion: parsed.followUpQuestion || fb.followUpQuestion,
+        source: 'ai',
+        createdAt: new Date().toISOString(),
+      },
+      log: {
+        id: `log-${Date.now()}`,
+        feature: 'mock_interview',
+        provider: 'gemini',
+        status: 'success',
+        latencyMs: Date.now() - start,
+        createdAt: new Date().toISOString(),
+      },
+    };
+  } catch (err) {
+    console.warn('[AI Fallback - Mock Interview]', err);
+    return {
+      session: {
+        id: `int-${Date.now()}`,
+        careerId: career.id,
+        careerTitle: career.title,
+        mode,
+        question,
+        studentAnswer: answer,
+        ...fb,
+        source: 'rule-based-fallback',
+        createdAt: new Date().toISOString(),
+      },
+      log: {
+        id: `log-${Date.now()}`,
+        feature: 'mock_interview',
+        provider: 'rule-based-fallback',
+        status: 'fallback',
+        latencyMs: Date.now() - start,
+        createdAt: new Date().toISOString(),
+      },
+    };
+  }
+}
+
+export async function generateMarketIntelligence(
+  workspace: StudentWorkspace,
+  careerId: string
+): Promise<{ brief: CareerIntelligenceBrief; log: AIGenerationLog }> {
+  const start = Date.now();
+  const career =
+    CAREER_CATALOG.find((c) => c.id === careerId) || CAREER_CATALOG[0];
+  const fb = buildFallbackIntelligenceBrief(career);
+  const ai = getClient();
+  const disclaimer =
+    'Insights synthesize current role skill signals and verified web sources where cited—never guaranteed hiring rates or fixed salary promises.';
+
+  if (!ai) {
+    return {
+      brief: {
+        id: `intel-${Date.now()}`,
+        careerId: career.id,
+        careerTitle: career.title,
+        ...fb,
+        sources: [],
+        source: 'rule-based-fallback',
+        disclaimer,
+        generatedAt: new Date().toISOString(),
+      },
+      log: {
+        id: `log-${Date.now()}`,
+        feature: 'market_intelligence',
+        provider: 'rule-based-fallback',
+        status: 'fallback',
+        latencyMs: Date.now() - start,
+        createdAt: new Date().toISOString(),
+      },
+    };
+  }
+
+  try {
+    const response = await withRetry(() =>
+      ai.models.generateContent({
+        model: MODEL,
+        contents: `Provide a grounded, accurate career intelligence brief for a ${workspace.yearOfStudy} ${workspace.branch || 'college'} student exploring "${career.title}".
+Format your response strictly with these four markdown headings:
+### Summary
+(2-3 crisp sentences on current role trajectory and student readiness)
+### Emerging Trends
+- trend 1
+- trend 2
+- trend 3
+### In-Demand Skills
+- skill 1
+- skill 2
+- skill 3
+- skill 4
+### Student Entry Paths
+- action 1
+- action 2
+- action 3
+
+Avoid exaggerated hiring promises or unverified salary claims.`,
+        config: {
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          tools: [{ googleSearch: {} }],
+        },
+      })
+    );
+
+    const text = response.text || '';
+    const chunks = response.candidates?.[0]?.groundingMetadata?.groundingChunks;
+    const sources: { title: string; uri: string }[] = [];
+    if (Array.isArray(chunks)) {
+      for (const ch of chunks) {
+        const web = (ch as { web?: { uri?: string; title?: string } }).web;
+        if (web?.uri) {
+          sources.push({
+            title: web.title || web.uri,
+            uri: web.uri,
+          });
+        }
+      }
+    }
+
+    const extractSection = (heading: string): string => {
+      const escaped = heading.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const regex = new RegExp(`###\\s*${escaped}\\s*([\\s\\S]*?)(?=###|$)`, 'i');
+      const match = text.match(regex);
+      return match ? match[1].trim() : '';
+    };
+
+    const parseBullets = (section: string): string[] =>
+      section
+        .split('\n')
+        .map((line) => line.replace(/^[-*•\d.]+\s*/, '').trim())
+        .filter((l) => l.length > 3)
+        .slice(0, 5);
+
+    const summaryText = extractSection('Summary') || fb.summary;
+    const trends = parseBullets(extractSection('Emerging Trends'));
+    const demand = parseBullets(extractSection('In-Demand Skills'));
+    const entry = parseBullets(extractSection('Student Entry Paths'));
+
+    return {
+      brief: {
+        id: `intel-${Date.now()}`,
+        careerId: career.id,
+        careerTitle: career.title,
+        summary: summaryText.replace(/\n+/g, ' ').trim(),
+        emergingTrends: trends.length > 0 ? trends : fb.emergingTrends,
+        inDemandSkills: demand.length > 0 ? demand : fb.inDemandSkills,
+        entryPathsForStudents: entry.length > 0 ? entry : fb.entryPathsForStudents,
+        sources: sources.slice(0, 6),
+        source: 'ai-grounded',
+        disclaimer,
+        generatedAt: new Date().toISOString(),
+      },
+      log: {
+        id: `log-${Date.now()}`,
+        feature: 'market_intelligence',
+        provider: 'gemini',
+        status: 'success',
+        latencyMs: Date.now() - start,
+        createdAt: new Date().toISOString(),
+      },
+    };
+  } catch (err) {
+    console.warn('[AI Fallback - Market Intelligence]', err);
+    return {
+      brief: {
+        id: `intel-${Date.now()}`,
+        careerId: career.id,
+        careerTitle: career.title,
+        ...fb,
+        sources: [],
+        source: 'rule-based-fallback',
+        disclaimer,
+        generatedAt: new Date().toISOString(),
+      },
+      log: {
+        id: `log-${Date.now()}`,
+        feature: 'market_intelligence',
+        provider: 'rule-based-fallback',
+        status: 'fallback',
+        latencyMs: Date.now() - start,
+        createdAt: new Date().toISOString(),
+      },
+    };
+  }
+}
+

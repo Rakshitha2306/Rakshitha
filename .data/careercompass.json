@@ -1,0 +1,552 @@
+{
+  "users": {
+    "demo-aarav-sharma": {
+      "id": "demo-aarav-sharma",
+      "email": "aarav.sharma@demo.careercompass.ai",
+      "passwordHash": "",
+      "salt": "",
+      "workspace": {
+        "id": "demo-aarav-sharma",
+        "isDemo": true,
+        "fullName": "Aarav Sharma",
+        "email": "aarav.sharma@demo.careercompass.ai",
+        "college": "National Institute of Technology · Demo Campus",
+        "branch": "Computer Science & Engineering",
+        "yearOfStudy": "1st Year",
+        "educationBackground": "B.Tech Computer Science (Semester 2) · Intro to Python & Calculus",
+        "interests": [
+          "Artificial Intelligence",
+          "Problem Solving",
+          "Systems Building",
+          "Pattern Discovery"
+        ],
+        "skills": [
+          {
+            "id": "sk-1",
+            "name": "Python Programming",
+            "category": "Technical",
+            "proficiency": 3
+          },
+          {
+            "id": "sk-2",
+            "name": "Data Structures & Algorithms",
+            "category": "Technical",
+            "proficiency": 2
+          },
+          {
+            "id": "sk-3",
+            "name": "SQL & Data Modeling",
+            "category": "Analytical",
+            "proficiency": 2
+          },
+          {
+            "id": "sk-4",
+            "name": "Git & Software Architecture",
+            "category": "Technical",
+            "proficiency": 2
+          },
+          {
+            "id": "sk-5",
+            "name": "Probability & Statistics",
+            "category": "Analytical",
+            "proficiency": 3
+          },
+          {
+            "id": "sk-6",
+            "name": "Machine Learning & Model Eval",
+            "category": "Technical",
+            "proficiency": 1
+          },
+          {
+            "id": "sk-7",
+            "name": "Web APIs & Frontend UI",
+            "category": "Technical",
+            "proficiency": 2
+          },
+          {
+            "id": "sk-8",
+            "name": "Technical Communication",
+            "category": "Communication",
+            "proficiency": 3
+          }
+        ],
+        "careerPreferences": [
+          "Build intelligent software products",
+          "Strong summer internship readiness",
+          "Hands-on builder projects"
+        ],
+        "longTermGoals": "I am a 1st-year CS student deciding between AI Engineer, Software Developer, and Data Analyst. I want to pick the right learning track and build real projects before sophomore internship season.",
+        "onboardingCompleted": true,
+        "accessibility": {
+          "highContrast": false,
+          "largeText": false,
+          "reducedMotion": false,
+          "learningFormat": "All Formats",
+          "workplacePreference": "Flexible / Standard"
+        },
+        "weights": {
+          "interest": 35,
+          "skill": 30,
+          "goal": 20,
+          "education": 15
+        },
+        "dna": {
+          "technicalInterest": 4,
+          "creativeInterest": 3,
+          "analyticalThinking": 4,
+          "communicationAbility": 3,
+          "leadershipPreference": 3,
+          "problemSolvingPreference": "Building systems & software",
+          "preferredEnvironment": "Fast-paced product team",
+          "learningInterests": [
+            "Artificial Intelligence",
+            "Backend & APIs",
+            "Quantitative Storytelling"
+          ],
+          "careerAspiration": "Build AI-powered software applications while keeping strong software engineering fundamentals.",
+          "completedAt": "2026-12-04T10:18:05.600Z"
+        },
+        "assessmentHistory": [
+          {
+            "id": "dna-demo-1",
+            "completedAt": "2026-12-04T10:18:05.600Z",
+            "dna": {
+              "technicalInterest": 4,
+              "creativeInterest": 3,
+              "analyticalThinking": 4,
+              "communicationAbility": 3,
+              "leadershipPreference": 3,
+              "problemSolvingPreference": "Building systems & software",
+              "preferredEnvironment": "Fast-paced product team",
+              "learningInterests": [
+                "Artificial Intelligence",
+                "Backend & APIs",
+                "Quantitative Storytelling"
+              ],
+              "careerAspiration": "Build AI-powered software applications while keeping strong software engineering fundamentals.",
+              "completedAt": "2026-12-04T10:18:05.600Z"
+            },
+            "topCareerTitle": "Software Developer",
+            "topScore": 77
+          }
+        ],
+        "targetCareerId": "car-ai-engineer",
+        "savedCareerIds": [
+          "car-ai-engineer",
+          "car-swe",
+          "car-data-analyst"
+        ],
+        "learningProgress": {
+          "car-ai-engineer:Python Programming": "completed",
+          "car-ai-engineer:Machine Learning & Model Eval": "in_progress"
+        },
+        "recommendations": [
+          {
+            "careerId": "car-swe",
+            "title": "Software Developer",
+            "domain": "Core Engineering",
+            "breakdown": {
+              "interestScore": 82,
+              "skillScore": 50,
+              "goalScore": 98,
+              "educationScore": 92,
+              "totalScore": 77
+            },
+            "explanationSource": "rule-based-fallback",
+            "reasonsForRecommendation": [
+              "Weighted alignment score of 77% driven by 82% interest fit and 92% academic branch match (Computer Science & Engineering).",
+              "Architects, builds, tests, and maintains scalable web, mobile, and distributed backend applications."
+            ],
+            "relevantStrengths": [
+              "Technical Communication (current foundation aligns with important demand)"
+            ],
+            "skillGaps": [
+              "Data Structures & Algorithms: level 2/5 vs target 4/5",
+              "Git & Software Architecture: level 2/5 vs target 5/5",
+              "Web APIs & Frontend UI: level 2/5 vs target 4/5"
+            ],
+            "suggestedNextSteps": [
+              "Build project: Campus Study-Group & Lab Slot Scheduler with Conflict Detection",
+              "Focus first on Data Structures & Algorithms"
+            ],
+            "uncertaintyNote": "Compatibility scores reflect transparent alignment with your current inputs—not a probability of hiring or guaranteed success."
+          },
+          {
+            "careerId": "car-ai-engineer",
+            "title": "AI Engineer",
+            "domain": "Applied AI & Systems",
+            "breakdown": {
+              "interestScore": 77,
+              "skillScore": 56,
+              "goalScore": 70,
+              "educationScore": 92,
+              "totalScore": 72
+            },
+            "explanationSource": "rule-based-fallback",
+            "reasonsForRecommendation": [
+              "Weighted alignment score of 72% driven by 77% interest fit and 92% academic branch match (Computer Science & Engineering).",
+              "Designs, integrates, and evaluates machine learning and LLM-powered capabilities inside reliable software products."
+            ],
+            "relevantStrengths": [
+              "Probability & Statistics (current foundation aligns with important demand)",
+              "Web APIs & Frontend UI (current foundation aligns with helpful demand)",
+              "Technical Communication (current foundation aligns with helpful demand)"
+            ],
+            "skillGaps": [
+              "Python Programming: level 3/5 vs target 5/5",
+              "Machine Learning & Model Eval: level 1/5 vs target 4/5",
+              "Probability & Statistics: level 3/5 vs target 4/5"
+            ],
+            "suggestedNextSteps": [
+              "Build project: Course Syllabus & Lecture Q&A Copilot with Verified Citations",
+              "Focus first on Python Programming"
+            ],
+            "uncertaintyNote": "Compatibility scores reflect transparent alignment with your current inputs—not a probability of hiring or guaranteed success."
+          },
+          {
+            "careerId": "car-data-analyst",
+            "title": "Data Analyst",
+            "domain": "Analytics & Decision Science",
+            "breakdown": {
+              "interestScore": 59,
+              "skillScore": 59,
+              "goalScore": 80,
+              "educationScore": 92,
+              "totalScore": 68
+            },
+            "explanationSource": "rule-based-fallback",
+            "reasonsForRecommendation": [
+              "Weighted alignment score of 68% driven by 59% interest fit and 92% academic branch match (Computer Science & Engineering).",
+              "Transforms raw product, operational, and behavioral datasets into clear metrics, experiments, and strategic insights."
+            ],
+            "relevantStrengths": [
+              "Probability & Statistics (current foundation aligns with critical demand)",
+              "Python Programming (current foundation aligns with important demand)",
+              "Technical Communication (current foundation aligns with important demand)"
+            ],
+            "skillGaps": [
+              "SQL & Data Modeling: level 2/5 vs target 5/5",
+              "Probability & Statistics: level 3/5 vs target 4/5",
+              "Data Visualization & BI: level 1/5 vs target 4/5"
+            ],
+            "suggestedNextSteps": [
+              "Build project: Campus Dining & Library Traffic Optimization Dashboard",
+              "Focus first on SQL & Data Modeling"
+            ],
+            "uncertaintyNote": "Compatibility scores reflect transparent alignment with your current inputs—not a probability of hiring or guaranteed success."
+          },
+          {
+            "careerId": "car-ml-research",
+            "title": "Machine Learning Researcher",
+            "domain": "Research & Algorithms",
+            "breakdown": {
+              "interestScore": 77,
+              "skillScore": 51,
+              "goalScore": 60,
+              "educationScore": 92,
+              "totalScore": 68
+            },
+            "explanationSource": "rule-based-fallback",
+            "reasonsForRecommendation": [
+              "Weighted alignment score of 68% driven by 77% interest fit and 92% academic branch match (Computer Science & Engineering).",
+              "Investigates novel model architectures, training techniques, and mathematical foundations to advance machine intelligence."
+            ],
+            "relevantStrengths": [
+              "Python Programming (current foundation aligns with critical demand)"
+            ],
+            "skillGaps": [
+              "Machine Learning & Model Eval: level 1/5 vs target 5/5",
+              "Probability & Statistics: level 3/5 vs target 5/5",
+              "Python Programming: level 3/5 vs target 4/5"
+            ],
+            "suggestedNextSteps": [
+              "Build project: Reproduce & Benchmark a Foundational Paper with Clean Ablation Plots",
+              "Focus first on Machine Learning & Model Eval"
+            ],
+            "uncertaintyNote": "Compatibility scores reflect transparent alignment with your current inputs—not a probability of hiring or guaranteed success."
+          },
+          {
+            "careerId": "car-cloud-devops",
+            "title": "Cloud & DevOps Engineer",
+            "domain": "Infrastructure & Reliability",
+            "breakdown": {
+              "interestScore": 68,
+              "skillScore": 39,
+              "goalScore": 80,
+              "educationScore": 92,
+              "totalScore": 65
+            },
+            "explanationSource": "rule-based-fallback",
+            "reasonsForRecommendation": [
+              "Weighted alignment score of 65% driven by 68% interest fit and 92% academic branch match (Computer Science & Engineering).",
+              "Automates cloud deployments, container orchestration, and observability so engineering teams ship reliably at scale."
+            ],
+            "relevantStrengths": [
+              "Python Programming (current foundation aligns with helpful demand)"
+            ],
+            "skillGaps": [
+              "Cloud & CI/CD Foundations: level 1/5 vs target 5/5",
+              "Security & Networking Basics: level 1/5 vs target 4/5",
+              "Git & Software Architecture: level 2/5 vs target 4/5"
+            ],
+            "suggestedNextSteps": [
+              "Build project: Containerized Multi-Service App with Automated CI/CD & Health Checks",
+              "Focus first on Cloud & CI/CD Foundations"
+            ],
+            "uncertaintyNote": "Compatibility scores reflect transparent alignment with your current inputs—not a probability of hiring or guaranteed success."
+          }
+        ],
+        "activeRoadmapId": "rm-demo-ai-eng",
+        "roadmaps": [
+          {
+            "id": "rm-demo-ai-eng",
+            "careerId": "car-ai-engineer",
+            "careerTitle": "AI Engineer",
+            "title": "1st-Year AI Engineer Multi-Horizon Plan (Sample)",
+            "createdAt": "2026-12-04T10:18:05.600Z",
+            "source": "rule-based-fallback",
+            "summary": "Structured short-, medium-, and long-term plan tailored for a 1st Year Computer Science & Engineering exploring AI Engineer, prioritizing your critical skill gaps first.",
+            "tasks": [
+              {
+                "id": "task-1796379485602-1",
+                "stageTitle": "Short-Term · Core Foundations",
+                "timeframe": "Weeks 1–4",
+                "horizon": "0-3 months",
+                "title": "Strengthen Python Programming fundamentals",
+                "skillObjective": "Reach level 5/5 in Python Programming",
+                "practicalProject": "Complete 10 structured exercises and build a mini CLI/script utilizing Python Programming",
+                "recommendedResource": "CS50P: Programming with Python (Harvard / edX)",
+                "completionCriteria": "Code pushed to GitHub with clean README and reproducible setup steps.",
+                "completed": true
+              },
+              {
+                "id": "task-1796379485602-2",
+                "stageTitle": "Short-Term · Core Foundations",
+                "timeframe": "Months 2–3",
+                "horizon": "0-3 months",
+                "title": "Build fluency in Machine Learning & Model Eval",
+                "skillObjective": "Close foundational gap in Machine Learning & Model Eval",
+                "practicalProject": "Course Syllabus & Lecture Q&A Copilot with Verified Citations",
+                "recommendedResource": "Supervised Machine Learning & Evals (DeepLearning.AI)",
+                "completionCriteria": "Working prototype tested against at least 5 realistic edge cases.",
+                "completed": true
+              },
+              {
+                "id": "task-1796379485602-3",
+                "stageTitle": "Medium-Term · Applied Portfolio Proof",
+                "timeframe": "Months 4–6",
+                "horizon": "3-12 months",
+                "title": "Ship Flagship Portfolio Project: Course Syllabus & Lecture Q&A Copilot with Verified Citations",
+                "skillObjective": "Integrate Python Programming and Machine Learning & Model Eval in an end-to-end project",
+                "practicalProject": "Course Syllabus & Lecture Q&A Copilot with Verified Citations",
+                "recommendedResource": "StatQuest: Probability & Statistical Foundations",
+                "completionCriteria": "Deployed live demo + architecture write-up explaining design trade-offs.",
+                "completed": false
+              },
+              {
+                "id": "task-1796379485602-4",
+                "stageTitle": "Medium-Term · Communication & Internship Prep",
+                "timeframe": "Months 7–9",
+                "horizon": "3-12 months",
+                "title": "Practice Probability & Statistics & Peer Code Review",
+                "skillObjective": "Demonstrate Probability & Statistics in team or open-source context",
+                "practicalProject": "Present your AI Engineer project to a student club or write a technical walkthrough",
+                "recommendedResource": "StatQuest: Probability & Statistical Foundations",
+                "completionCriteria": "Published technical blog post or recorded 3-minute walkthrough demo.",
+                "completed": false
+              },
+              {
+                "id": "task-1796379485602-5",
+                "stageTitle": "Medium-Term · Internship Readiness",
+                "timeframe": "Months 10–12",
+                "horizon": "3-12 months",
+                "title": "Prepare AI Engineer Internship Portfolio & Mock Interviews",
+                "skillObjective": "Articulate project trade-offs and solve core Applied AI & Systems scenarios",
+                "practicalProject": "Automated Code Review Assistant with Custom Rubric Scoring",
+                "recommendedResource": "CareerCompass AI Resume & Interview Studio",
+                "completionCriteria": "Two polished portfolio projects + tailored 1-page resume reviewed by peers.",
+                "completed": false
+              },
+              {
+                "id": "task-1796379485602-6",
+                "stageTitle": "Long-Term · Specialization & Career Growth",
+                "timeframe": "Years 1–5",
+                "horizon": "1-5 years",
+                "title": "Transition into Advanced AI Engineer Specialization",
+                "skillObjective": "Deepen architectural ownership, mentoring, and domain mastery in Applied AI & Systems",
+                "practicalProject": "Lead a multi-semester capstone, research publication, or open-source module in Applied AI & Systems",
+                "recommendedResource": "Strong internship and capstone demand across software startups and research labs",
+                "completionCriteria": "Sustained internship/co-op experience or public technical leadership artifact.",
+                "completed": false
+              }
+            ]
+          }
+        ],
+        "latestComparison": {
+          "id": "comp-demo-1",
+          "careerIds": [
+            "car-ai-engineer",
+            "car-swe",
+            "car-data-analyst"
+          ],
+          "columns": [
+            {
+              "careerId": "car-ai-engineer",
+              "title": "AI Engineer",
+              "description": "Designs, integrates, and evaluates machine learning and LLM-powered capabilities inside reliable software products.",
+              "compatibilityScore": 72,
+              "breakdown": {
+                "interestScore": 77,
+                "skillScore": 56,
+                "goalScore": 70,
+                "educationScore": 92,
+                "totalScore": 72
+              },
+              "requiredTechnicalSkills": [
+                "Python Programming",
+                "Machine Learning & Model Eval",
+                "Git & Software Architecture",
+                "Web APIs & Frontend UI"
+              ],
+              "requiredSoftSkills": [
+                "Structured experimentation",
+                "Technical Communication",
+                "Ethical reasoning"
+              ],
+              "learningRequirements": "Solid Python fluency, probability & linear algebra intuition, API engineering, and hands-on model evaluation.",
+              "typicalResponsibilities": [
+                "Build structured-output, RAG, and agentic AI workflows with clear fallbacks",
+                "Design quantitative evaluation harnesses to measure accuracy, latency, and cost",
+                "Collaborate with product and backend teams to ship safe AI features"
+              ],
+              "relevantProjects": [
+                "Course Syllabus & Lecture Q&A Copilot with Verified Citations",
+                "Automated Code Review Assistant with Custom Rubric Scoring"
+              ],
+              "potentialOpportunities": [
+                "Strong internship and capstone demand across software startups and research labs",
+                "High leverage for builders combining software engineering with model evaluation"
+              ],
+              "challengesAndTradeoffs": [
+                "Tooling evolves rapidly and requires disciplined continuous learning",
+                "Non-deterministic outputs can be harder to test and debug than standard APIs"
+              ]
+            },
+            {
+              "careerId": "car-swe",
+              "title": "Software Developer",
+              "description": "Architects, builds, tests, and maintains scalable web, mobile, and distributed backend applications.",
+              "compatibilityScore": 77,
+              "breakdown": {
+                "interestScore": 82,
+                "skillScore": 50,
+                "goalScore": 98,
+                "educationScore": 92,
+                "totalScore": 77
+              },
+              "requiredTechnicalSkills": [
+                "Data Structures & Algorithms",
+                "Git & Software Architecture",
+                "Web APIs & Frontend UI",
+                "SQL & Data Modeling"
+              ],
+              "requiredSoftSkills": [
+                "Code review collaboration",
+                "Technical Communication",
+                "Debugging patience"
+              ],
+              "learningRequirements": "Strong Data Structures & Algorithms, one typed full-stack ecosystem, Git collaboration, and relational database modeling.",
+              "typicalResponsibilities": [
+                "Design modular REST/GraphQL APIs and accessible user interfaces",
+                "Write automated unit and integration tests for reliability",
+                "Participate in architecture reviews, sprint planning, and production support"
+              ],
+              "relevantProjects": [
+                "Campus Study-Group & Lab Slot Scheduler with Conflict Detection",
+                "Open-Source CLI Tool or Full-Stack Expense Tracker with Auth"
+              ],
+              "potentialOpportunities": [
+                "Broadest internship and new-graduate hiring funnel across nearly every industry",
+                "Foundational skills transfer smoothly into AI Engineering, Cloud, or Product roles later"
+              ],
+              "challengesAndTradeoffs": [
+                "Requires balancing interview DSA preparation alongside real-world project shipping",
+                "Day-to-day work can involve maintaining existing codebases and writing tests"
+              ]
+            },
+            {
+              "careerId": "car-data-analyst",
+              "title": "Data Analyst",
+              "description": "Transforms raw product, operational, and behavioral datasets into clear metrics, experiments, and strategic insights.",
+              "compatibilityScore": 68,
+              "breakdown": {
+                "interestScore": 59,
+                "skillScore": 59,
+                "goalScore": 80,
+                "educationScore": 92,
+                "totalScore": 68
+              },
+              "requiredTechnicalSkills": [
+                "SQL & Data Modeling",
+                "Probability & Statistics",
+                "Data Visualization & BI",
+                "Python Programming"
+              ],
+              "requiredSoftSkills": [
+                "Executive storytelling",
+                "Stakeholder discovery",
+                "Attention to metric definitions"
+              ],
+              "learningRequirements": "High fluency in SQL, statistical hypothesis testing, clear visual storytelling, and practical Python/Pandas.",
+              "typicalResponsibilities": [
+                "Write complex SQL queries to diagnose funnel conversion, retention, and cohorts",
+                "Design and interpret A/B experiments and build self-serve BI dashboards",
+                "Translate ambiguous stakeholder questions into clear quantitative recommendations"
+              ],
+              "relevantProjects": [
+                "Campus Dining & Library Traffic Optimization Dashboard",
+                "E-Commerce Funnel & Cohort Retention Analysis in SQL + Python"
+              ],
+              "potentialOpportunities": [
+                "Strong bridge role connecting quantitative rigor with product and business decisions",
+                "Direct growth trajectory into Senior Analytics, Data Science, or Product Management"
+              ],
+              "challengesAndTradeoffs": [
+                "Real-world datasets are messy and require significant cleaning before modeling",
+                "Ad-hoc reporting requests can crowd out deep exploratory work without boundaries"
+              ]
+            }
+          ],
+          "aiDifferenceSummary": "Based on your current Career DNA and weighted scoring (35/30/20/15), Software Developer (77%) edges ahead of AI Engineer (72%) and Data Analyst (68%). The core trade-off comes down to daily work emphasis: AI Engineer focuses on build structured-output, rag, and agentic ai workflows with clear fallbacks, whereas Software Developer centers on design modular rest/graphql apis and accessible user interfaces and Data Analyst emphasizes write complex sql queries to diagnose funnel conversion, retention, and cohorts.",
+          "decisionLens": [
+            "Choose AI Engineer if you enjoy Python Programming and Machine Learning & Model Eval most.",
+            "Choose Software Developer if you prefer Data Structures & Algorithms and Git & Software Architecture and broader internship pathways.",
+            "Choose Data Analyst if you are energized by SQL & Data Modeling and Probability & Statistics."
+          ],
+          "source": "rule-based-fallback",
+          "disclaimer": "Compatibility scores reflect transparent alignment with your current profile inputs—not salary promises or guaranteed job placements.",
+          "generatedAt": "2026-12-04T10:18:05.600Z"
+        },
+        "latestResumeAnalysis": null,
+        "interviewSessions": [],
+        "latestIntelligenceBrief": null,
+        "messages": [
+          {
+            "id": "msg-demo-welcome",
+            "role": "assistant",
+            "content": "Hi Aarav! Welcome to Hackathon Demo Mode. I have your 1st-year CS profile loaded—including your current curiosity across AI Engineer, Software Developer, and Data Analyst. Ask me anything about what to learn this semester, which projects stand out for internships, or how those three paths compare.",
+            "followUpQuestions": [
+              "Which career suits my interests best right now?",
+              "How can I become an AI engineer starting in 1st year?",
+              "What project should I build this month?"
+            ],
+            "source": "rule-based-fallback",
+            "timestamp": "2026-12-04T10:18:05.600Z"
+          }
+        ],
+        "aiLogs": [],
+        "updatedAt": "2026-12-04T10:18:05.600Z"
+      }
+    }
+  }
+}

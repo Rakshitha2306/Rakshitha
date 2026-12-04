@@ -1,433 +1,561 @@
-import { useState } from 'react';
-import { Loader2, Sparkles } from 'lucide-react';
-import type { UserProfile } from '../types/career.ts';
+import { useState, type FormEvent } from 'react';
+import {
+  AlertCircle,
+  CheckCircle2,
+  FileCheck2,
+  Loader2,
+  Mic,
+  Sparkles,
+} from 'lucide-react';
+import type { CareerCatalogItem, StudentWorkspace } from '../types/career.ts';
 
 interface ResumeInterviewViewProps {
-  profile: UserProfile;
+  workspace: StudentWorkspace;
+  catalog: CareerCatalogItem[];
   onAnalyzeResume: (
+    careerId: string,
     resumeText: string,
-    jobDescription: string,
-    targetRole: string
+    jobDescription?: string
   ) => Promise<void>;
-  onGenerateQuestions: (
-    category: 'Behavioral' | 'Technical' | 'Strategy',
-    targetRole: string
+  onEvaluateInterview: (
+    careerId: string,
+    mode: 'Technical' | 'Behavioral' | 'Project Walkthrough',
+    question: string,
+    answer: string
   ) => Promise<void>;
-  onEvaluateAnswer: (questionId: string, answer: string) => Promise<void>;
 }
 
-const SAMPLE_RESUME = `MAYA LIN — Product Data Analyst (3 Years Experience)
-Summary: Analytical specialist driving SaaS activation, onboarding experiments, and SQL telemetry modeling.
-
-Experience:
-• Product Data Analyst, CloudFlow Metrics (2023–Present)
-  - Built funnel telemetry dashboards and ran 24+ A/B experiments across self-serve onboarding.
-  - Partnered with Product and Engineering to refine user segmentation and churn diagnostics.
-  - Automated weekly executive metric reporting using SQL, dbt, and Python.
-
-Education: B.S. in Economics & Applied Statistics`;
+const SAMPLE_QUESTIONS: Record<
+  'Technical' | 'Behavioral' | 'Project Walkthrough',
+  string[]
+> = {
+  Technical: [
+    'How would you evaluate whether an AI or software feature actually works well before shipping it to students?',
+    'Explain a time you debugged a tricky failure in Python, SQL, or JavaScript—what was your step-by-step process?',
+  ],
+  Behavioral: [
+    'Tell me about a time you had to learn a completely unfamiliar skill quickly for a class or hackathon project.',
+    'Describe a disagreement on a team project and how you reached a practical decision.',
+  ],
+  'Project Walkthrough': [
+    'Walk me through your favorite technical project: what problem did it solve, why did you choose that stack, and what would you improve next?',
+    'What was the hardest architectural trade-off in your most recent project?',
+  ],
+};
 
 export function ResumeInterviewView({
-  profile,
+  workspace,
+  catalog,
   onAnalyzeResume,
-  onGenerateQuestions,
-  onEvaluateAnswer,
+  onEvaluateInterview,
 }: ResumeInterviewViewProps) {
-  const [subTab, setSubTab] = useState<'resume' | 'interview'>('resume');
+  const [tab, setTab] = useState<'resume' | 'interview'>('resume');
+  const [careerId, setCareerId] = useState(
+    workspace.targetCareerId || catalog[0]?.id || 'car-ai-engineer'
+  );
 
   // Resume state
-  const [targetRole, setTargetRole] = useState(profile.targetRole);
   const [resumeText, setResumeText] = useState('');
   const [jobDescription, setJobDescription] = useState('');
   const [analyzingResume, setAnalyzingResume] = useState(false);
   const [resumeError, setResumeError] = useState<string | null>(null);
 
   // Interview state
-  const [category, setCategory] = useState<'Strategy' | 'Behavioral' | 'Technical'>('Strategy');
-  const [generatingQs, setGeneratingQs] = useState(false);
-  const [answers, setAnswers] = useState<Record<string, string>>({});
-  const [evaluatingId, setEvaluatingId] = useState<string | null>(null);
+  const [mode, setMode] = useState<
+    'Technical' | 'Behavioral' | 'Project Walkthrough'
+  >('Technical');
+  const [question, setQuestion] = useState(SAMPLE_QUESTIONS.Technical[0]);
+  const [answer, setAnswer] = useState('');
+  const [evaluating, setEvaluating] = useState(false);
   const [interviewError, setInterviewError] = useState<string | null>(null);
 
-  const latestAnalysis = profile.resumeAnalyses[0] ?? null;
+  if (catalog.length === 0) {
+    return (
+      <div className="glass-panel rounded-2xl p-8 text-sm text-slate-400">
+        Loading Resume &amp; Interview Studio…
+      </div>
+    );
+  }
 
-  async function handleRunResume() {
+  const effectiveCareerId = catalog.some((c) => c.id === careerId)
+    ? careerId
+    : catalog[0].id;
+  const activeCareer =
+    catalog.find((c) => c.id === effectiveCareerId) || catalog[0];
+
+  function loadSampleResume() {
+    setResumeText(
+      `${workspace.fullName} — ${workspace.yearOfStudy} ${workspace.branch}\n` +
+        `Education: ${workspace.educationBackground || 'B.Tech Computer Science'}\n` +
+        `Skills: ${workspace.skills.map((s) => s.name).join(', ')}\n` +
+        `Projects:\n` +
+        `- Built ${activeCareer.projectIdeas[0]} using Python, REST APIs, and structured validation.\n` +
+        `- Collaborated in a 3-student team during a campus hackathon to ship a prototype in 36 hours.`
+    );
+  }
+
+  async function handleResumeSubmit(e: FormEvent) {
+    e.preventDefault();
     setResumeError(null);
     setAnalyzingResume(true);
     try {
-      await onAnalyzeResume(resumeText, jobDescription, targetRole);
+      await onAnalyzeResume(
+        effectiveCareerId,
+        resumeText,
+        jobDescription.trim() || undefined
+      );
     } catch (err) {
-      setResumeError(err instanceof Error ? err.message : 'Resume analysis failed.');
+      setResumeError(
+        err instanceof Error ? err.message : 'Resume analysis failed.'
+      );
     } finally {
       setAnalyzingResume(false);
     }
   }
 
-  async function handleGenQuestions() {
+  async function handleInterviewSubmit(e: FormEvent) {
+    e.preventDefault();
     setInterviewError(null);
-    setGeneratingQs(true);
+    setEvaluating(true);
     try {
-      await onGenerateQuestions(category, targetRole);
+      await onEvaluateInterview(effectiveCareerId, mode, question, answer);
     } catch (err) {
       setInterviewError(
-        err instanceof Error ? err.message : 'Failed to generate interview questions.'
+        err instanceof Error ? err.message : 'Mock interview evaluation failed.'
       );
     } finally {
-      setGeneratingQs(false);
+      setEvaluating(false);
     }
   }
 
-  async function handleEvaluate(questionId: string) {
-    const answer = answers[questionId] || '';
-    if (!answer.trim()) return;
-    setInterviewError(null);
-    setEvaluatingId(questionId);
-    try {
-      await onEvaluateAnswer(questionId, answer);
-    } catch (err) {
-      setInterviewError(err instanceof Error ? err.message : 'Evaluation failed.');
-    } finally {
-      setEvaluatingId(null);
-    }
-  }
+  const analysis = workspace.latestResumeAnalysis;
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div>
-          <h2 className="font-display text-2xl font-bold text-slate-900">
-            AI Resume &amp; Interview Assistant
+          <p className="text-xs font-medium text-cyan-400">
+            Internship &amp; Placement Readiness
+          </p>
+          <h2 className="font-display text-2xl md:text-3xl font-bold text-white mt-1">
+            AI Resume &amp; Interview Studio
           </h2>
-          <p className="text-sm text-slate-600 mt-0.5">
-            Optimize ATS compatibility against target job descriptions and practice mock interviews with rubric scoring.
+          <p className="text-sm text-slate-400 mt-0.5">
+            Benchmark resume keywords against target roles or job descriptions, and practice mock interviews with structured rubric feedback.
           </p>
         </div>
-        <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg shrink-0">
-          <button
-            type="button"
-            onClick={() => setSubTab('resume')}
-            className={`px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
-              subTab === 'resume'
-                ? 'bg-white text-slate-900 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
+
+        <div className="flex items-center gap-2">
+          <label htmlFor="ri-career" className="sr-only">
+            Target career
+          </label>
+          <select
+            id="ri-career"
+            value={effectiveCareerId}
+            onChange={(e) => setCareerId(e.target.value)}
+            className="px-3.5 py-2 text-sm rounded-lg bg-slate-900 border border-slate-700 text-white"
           >
-            Resume &amp; ATS Optimizer
-          </button>
-          <button
-            type="button"
-            onClick={() => setSubTab('interview')}
-            className={`px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
-              subTab === 'interview'
-                ? 'bg-white text-slate-900 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            Mock Interview Simulator
-          </button>
+            {catalog.map((c) => (
+              <option key={c.id} value={c.id}>
+                Role: {c.title}
+              </option>
+            ))}
+          </select>
         </div>
       </div>
 
-      {subTab === 'resume' ? (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          <section className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-6 space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="font-display text-base font-bold text-slate-900">
-                Submit Resume &amp; Target Role
+      {/* Mode Switcher */}
+      <div
+        role="tablist"
+        aria-label="Resume and Interview Tools"
+        className="inline-flex p-1 rounded-xl bg-slate-900/90 border border-slate-800 gap-1"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'resume'}
+          onClick={() => setTab('resume')}
+          className={`px-4 py-2 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
+            tab === 'resume'
+              ? 'bg-blue-600 text-white'
+              : 'text-slate-400 hover:text-white'
+          }`}
+        >
+          <FileCheck2 className="w-3.5 h-3.5" aria-hidden="true" />
+          <span>Resume &amp; ATS Analyzer</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'interview'}
+          onClick={() => setTab('interview')}
+          className={`px-4 py-2 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
+            tab === 'interview'
+              ? 'bg-blue-600 text-white'
+              : 'text-slate-400 hover:text-white'
+          }`}
+        >
+          <Mic className="w-3.5 h-3.5" aria-hidden="true" />
+          <span>Mock Interview Simulator</span>
+        </button>
+      </div>
+
+      {tab === 'resume' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <form
+            onSubmit={handleResumeSubmit}
+            className="lg:col-span-6 glass-panel rounded-2xl p-6 space-y-4"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="font-display text-lg font-semibold text-white">
+                Paste Resume Draft
               </h3>
               <button
                 type="button"
-                onClick={() => setResumeText(SAMPLE_RESUME)}
-                className="text-xs font-medium text-blue-600 hover:text-blue-700 cursor-pointer"
+                onClick={loadSampleResume}
+                className="text-xs font-medium text-cyan-400 hover:text-cyan-300 cursor-pointer"
               >
-                Insert Sample
+                Load Sample Student Resume
               </button>
             </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                Target Role
-              </label>
-              <input
-                type="text"
-                value={targetRole}
-                onChange={(e) => setTargetRole(e.target.value)}
-                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                Resume Text
-              </label>
-              <textarea
-                rows={8}
-                value={resumeText}
-                onChange={(e) => setResumeText(e.target.value)}
-                placeholder="Paste your current resume bullets, skills, and summary here..."
-                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                Target Job Description (Optional)
-              </label>
-              <textarea
-                rows={5}
-                value={jobDescription}
-                onChange={(e) => setJobDescription(e.target.value)}
-                placeholder="Paste a target job posting to evaluate exact keyword alignment..."
-                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg"
-              />
-            </div>
-
             {resumeError && (
-              <div className="p-3 rounded-lg border border-red-200 bg-red-50 text-xs text-red-700">
+              <div
+                role="alert"
+                className="p-3 rounded-lg border border-red-500/40 bg-red-500/10 text-xs text-red-200"
+              >
                 {resumeError}
               </div>
             )}
 
-            <button
-              type="button"
-              onClick={handleRunResume}
-              disabled={analyzingResume || resumeText.trim().length < 50}
-              className="w-full py-2.5 px-4 rounded-lg bg-blue-600 text-white text-sm font-medium hover:bg-blue-700 transition-colors flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
-            >
-              {analyzingResume ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>Analyzing ATS Fit &amp; Bullets…</span>
-                </>
-              ) : (
-                <>
-                  <Sparkles className="w-4 h-4" />
-                  <span>Analyze Resume &amp; Rewrite Bullets</span>
-                </>
-              )}
-            </button>
-          </section>
+            <div>
+              <label
+                htmlFor="resume-text"
+                className="block text-xs font-medium text-slate-300 mb-1.5"
+              >
+                Resume Content (Plain Text)
+              </label>
+              <textarea
+                id="resume-text"
+                rows={8}
+                required
+                value={resumeText}
+                onChange={(e) => setResumeText(e.target.value)}
+                placeholder="Paste your resume education, skills, projects, and experience bullets..."
+                className="w-full px-3.5 py-2.5 text-sm rounded-lg bg-slate-950/80 border border-slate-800 text-white"
+              />
+            </div>
 
-          <section className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-6 space-y-6">
-            {!latestAnalysis ? (
-              <div className="py-16 text-center text-sm text-slate-500">
-                Paste your resume on the left to generate an ATS compatibility breakdown and role-tailored bullet rewrites.
-              </div>
-            ) : (
-              <>
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100">
-                  <div>
-                    <p className="text-xs font-medium text-slate-500">
-                      Latest ATS Evaluation · {latestAnalysis.targetRole}
-                    </p>
-                    <h3 className="font-display text-xl font-bold text-slate-900 mt-0.5">
-                      ATS Compatibility &amp; Keyword Fit
-                    </h3>
-                  </div>
-                  <div className="text-left sm:text-right">
-                    <span className="font-mono text-3xl font-bold text-slate-900 tabular-nums">
-                      {latestAnalysis.atsScore}/100
-                    </span>
-                    <p className="text-xs text-slate-500">
-                      {latestAnalysis.atsScore >= 80
-                        ? 'Strong Match'
-                        : latestAnalysis.atsScore >= 65
-                          ? 'Competitive with Edits'
-                          : 'Needs Keyword Tailoring'}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
-                  <div>
-                    <p className="font-semibold text-emerald-800 mb-1.5">Matched Keywords</p>
-                    <p className="text-slate-600 leading-relaxed">
-                      {latestAnalysis.matchedKeywords.join(' · ') || 'None detected'}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="font-semibold text-amber-800 mb-1.5">Missing High-Signal Keywords</p>
-                    <p className="text-slate-600 leading-relaxed">
-                      {latestAnalysis.missingKeywords.join(' · ') || 'None missing'}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="space-y-3 pt-2 border-t border-slate-100">
-                  <h4 className="text-xs font-semibold text-slate-900">
-                    Prioritized Resume Improvements
-                  </h4>
-                  <div className="space-y-3">
-                    {latestAnalysis.improvements.map((imp, idx) => (
-                      <div
-                        key={idx}
-                        className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 text-xs space-y-1"
-                      >
-                        <p className="font-semibold text-slate-900">{imp.section}</p>
-                        <p className="text-slate-600">Issue: {imp.issue}</p>
-                        <p className="text-blue-700 font-medium">Fix: {imp.suggestion}</p>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="space-y-2.5 pt-2 border-t border-slate-100">
-                  <h4 className="text-xs font-semibold text-slate-900">
-                    Tailored High-Impact Bullet Rewrites
-                  </h4>
-                  <ul className="space-y-2 text-sm text-slate-700">
-                    {latestAnalysis.rewrittenBullets.map((b, idx) => (
-                      <li
-                        key={idx}
-                        className="p-3 rounded-lg border border-slate-200 bg-white leading-relaxed"
-                      >
-                        • {b}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              </>
-            )}
-          </section>
-        </div>
-      ) : (
-        <div className="space-y-6">
-          <div className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div className="flex flex-wrap items-center gap-3">
-              <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
-                {(['Strategy', 'Behavioral', 'Technical'] as const).map((cat) => (
-                  <button
-                    key={cat}
-                    type="button"
-                    onClick={() => setCategory(cat)}
-                    className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
-                      category === cat
-                        ? 'bg-white text-slate-900 shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    {cat}
-                  </button>
-                ))}
-              </div>
-              <input
-                type="text"
-                value={targetRole}
-                onChange={(e) => setTargetRole(e.target.value)}
-                className="px-3 py-1.5 text-sm border border-slate-200 rounded-lg"
-                placeholder="Target role"
+            <div>
+              <label
+                htmlFor="jd-text"
+                className="block text-xs font-medium text-slate-300 mb-1.5"
+              >
+                Optional Target Job / Internship Description
+              </label>
+              <textarea
+                id="jd-text"
+                rows={4}
+                value={jobDescription}
+                onChange={(e) => setJobDescription(e.target.value)}
+                placeholder="Paste an internship posting to check keyword overlap..."
+                className="w-full px-3.5 py-2.5 text-sm rounded-lg bg-slate-950/80 border border-slate-800 text-white"
               />
             </div>
 
             <button
-              type="button"
-              onClick={handleGenQuestions}
-              disabled={generatingQs}
-              className="px-4 py-2 rounded-lg bg-slate-900 text-white text-xs font-medium hover:bg-slate-800 transition-colors flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap disabled:opacity-60"
+              type="submit"
+              disabled={analyzingResume}
+              className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-blue-600 to-cyan-500 hover:from-blue-500 hover:to-cyan-400 text-white text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
             >
-              {generatingQs ? (
+              {analyzingResume ? (
                 <>
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  <span>Preparing Questions…</span>
+                  <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                  <span>Analyzing Resume &amp; ATS Fit…</span>
                 </>
               ) : (
-                <span>Generate New {category} Set</span>
+                <>
+                  <Sparkles className="w-4 h-4" aria-hidden="true" />
+                  <span>Analyze Resume for {activeCareer.title}</span>
+                </>
               )}
             </button>
-          </div>
+          </form>
 
-          {interviewError && (
-            <div className="p-4 rounded-xl border border-red-200 bg-red-50 text-sm text-red-700">
-              {interviewError}
-            </div>
-          )}
+          <section className="lg:col-span-6 glass-panel-elevated rounded-2xl p-6 space-y-5">
+            {!analysis ? (
+              <div className="py-12 text-center space-y-2 text-sm text-slate-400">
+                <FileCheck2 className="w-8 h-8 text-cyan-400 mx-auto" aria-hidden="true" />
+                <p className="text-white font-semibold">
+                  No resume analysis run yet
+                </p>
+                <p className="text-xs max-w-sm mx-auto">
+                  Paste your resume or click Load Sample Student Resume to get transparent keyword coverage and tailored bullet improvements.
+                </p>
+              </div>
+            ) : (
+              <>
+                <div className="flex items-center justify-between border-b border-slate-800 pb-4">
+                  <div>
+                    <p className="text-xs text-cyan-300 font-medium">
+                      {analysis.targetCareerTitle} ·{' '}
+                      {analysis.source === 'ai'
+                        ? 'AI + Deterministic Review'
+                        : 'Rule-Based Review'}
+                    </p>
+                    <h3 className="font-display text-lg font-bold text-white mt-0.5">
+                      ATS Keyword Coverage &amp; Feedback
+                    </h3>
+                  </div>
+                  <div className="text-right">
+                    <p className="font-mono text-2xl font-bold text-cyan-300 tabular-nums">
+                      {analysis.keywordMatchScore}%
+                    </p>
+                    <p className="text-[11px] text-slate-400">Keyword Overlap</p>
+                  </div>
+                </div>
 
-          {profile.interviewQuestions.length === 0 ? (
-            <div className="bg-white border border-slate-200 rounded-xl p-10 text-center text-sm text-slate-500">
-              Select a category above and click Generate New Set to begin a mock interview simulation.
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+                  <div className="p-3.5 rounded-xl bg-slate-950/70 border border-slate-800 space-y-1.5">
+                    <p className="font-semibold text-emerald-300">
+                      Matched Keywords ({analysis.matchedKeywords.length})
+                    </p>
+                    <p className="text-slate-300 leading-relaxed">
+                      {analysis.matchedKeywords.join(', ') || 'None detected yet'}
+                    </p>
+                  </div>
+                  <div className="p-3.5 rounded-xl bg-slate-950/70 border border-slate-800 space-y-1.5">
+                    <p className="font-semibold text-amber-300">
+                      Missing Role Signals ({analysis.missingKeywords.length})
+                    </p>
+                    <p className="text-slate-300 leading-relaxed">
+                      {analysis.missingKeywords.join(', ') || 'Strong keyword coverage'}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="space-y-3 text-xs">
+                  <div>
+                    <p className="font-semibold text-white mb-1">Strengths</p>
+                    <ul className="space-y-1 text-emerald-300">
+                      {analysis.strengths.map((s, i) => (
+                        <li key={i}>• {s}</li>
+                      ))}
+                    </ul>
+                  </div>
+                  <div>
+                    <p className="font-semibold text-white mb-1">
+                      Actionable Improvements
+                    </p>
+                    <ul className="space-y-1 text-slate-300">
+                      {analysis.improvements.map((imp, i) => (
+                        <li key={i}>• {imp}</li>
+                      ))}
+                    </ul>
+                  </div>
+                  <div>
+                    <p className="font-semibold text-white mb-1">
+                      Example Bullet Templates
+                    </p>
+                    <ul className="space-y-1.5 text-cyan-200">
+                      {analysis.bulletRewrites.map((b, i) => (
+                        <li key={i} className="p-2.5 rounded-lg bg-slate-950/70 border border-slate-800">
+                          {b}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                </div>
+
+                <p className="text-[11px] text-slate-400 flex items-center gap-1.5 pt-2 border-t border-slate-800">
+                  <AlertCircle className="w-3.5 h-3.5 text-amber-400 shrink-0" aria-hidden="true" />
+                  <span>{analysis.atsNotes}</span>
+                </p>
+              </>
+            )}
+          </section>
+        </div>
+      )}
+
+      {tab === 'interview' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <form
+            onSubmit={handleInterviewSubmit}
+            className="lg:col-span-6 glass-panel rounded-2xl p-6 space-y-4"
+          >
+            <div className="space-y-2">
+              <p className="text-xs font-semibold text-slate-300">
+                Interview Round Format
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {(['Technical', 'Behavioral', 'Project Walkthrough'] as const).map(
+                  (m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => {
+                        setMode(m);
+                        setQuestion(SAMPLE_QUESTIONS[m][0]);
+                      }}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-medium border cursor-pointer ${
+                        mode === m
+                          ? 'bg-blue-600 border-blue-500 text-white'
+                          : 'bg-slate-950/70 border-slate-800 text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      {m}
+                    </button>
+                  )
+                )}
+              </div>
             </div>
-          ) : (
-            <div className="space-y-4">
-              {profile.interviewQuestions.map((q, idx) => (
+
+            <div className="space-y-1.5">
+              <p className="text-xs text-slate-400">Quick Prompts</p>
+              <div className="flex flex-wrap gap-1.5">
+                {SAMPLE_QUESTIONS[mode].map((q, idx) => (
+                  <button
+                    key={q}
+                    type="button"
+                    onClick={() => setQuestion(q)}
+                    className="px-2.5 py-1 rounded-md border border-slate-800 bg-slate-950/70 text-[11px] text-cyan-300 hover:border-cyan-400 cursor-pointer"
+                  >
+                    Prompt {idx + 1}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {interviewError && (
+              <div
+                role="alert"
+                className="p-3 rounded-lg border border-red-500/40 bg-red-500/10 text-xs text-red-200"
+              >
+                {interviewError}
+              </div>
+            )}
+
+            <div>
+              <label
+                htmlFor="mock-question"
+                className="block text-xs font-medium text-slate-300 mb-1.5"
+              >
+                Interview Question
+              </label>
+              <textarea
+                id="mock-question"
+                rows={2}
+                required
+                value={question}
+                onChange={(e) => setQuestion(e.target.value)}
+                className="w-full px-3.5 py-2 text-sm rounded-lg bg-slate-950/80 border border-slate-800 text-white"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="mock-answer"
+                className="block text-xs font-medium text-slate-300 mb-1.5"
+              >
+                Your Practice Answer
+              </label>
+              <textarea
+                id="mock-answer"
+                rows={6}
+                required
+                value={answer}
+                onChange={(e) => setAnswer(e.target.value)}
+                placeholder="Type how you would answer in a live internship interview (context, technical choice, trade-off, outcome)..."
+                className="w-full px-3.5 py-2.5 text-sm rounded-lg bg-slate-950/80 border border-slate-800 text-white"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={evaluating}
+              className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-blue-600 to-violet-600 hover:opacity-95 text-white text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+            >
+              {evaluating ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                  <span>Evaluating Answer…</span>
+                </>
+              ) : (
+                <>
+                  <Mic className="w-4 h-4" aria-hidden="true" />
+                  <span>Submit &amp; Get Rubric Feedback</span>
+                </>
+              )}
+            </button>
+          </form>
+
+          <section className="lg:col-span-6 space-y-4">
+            {workspace.interviewSessions.length === 0 ? (
+              <div className="glass-panel-elevated rounded-2xl p-10 text-center space-y-2 text-slate-400">
+                <Mic className="w-8 h-8 text-violet-400 mx-auto" aria-hidden="true" />
+                <p className="text-sm font-semibold text-white">
+                  Practice your first mock interview answer
+                </p>
+                <p className="text-xs max-w-sm mx-auto">
+                  Get clarity and technical depth scores, suggested framing, and a realistic follow-up prompt.
+                </p>
+              </div>
+            ) : (
+              workspace.interviewSessions.slice(0, 3).map((sess) => (
                 <article
-                  key={q.id}
-                  className="bg-white border border-slate-200 rounded-xl p-6 space-y-4"
+                  key={sess.id}
+                  className="glass-panel-elevated rounded-2xl p-5 space-y-3"
                 >
-                  <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
+                  <div className="flex items-center justify-between border-b border-slate-800 pb-3">
                     <div>
-                      <p className="text-xs text-slate-500">
-                        Question 0{idx + 1} · {q.category}
+                      <p className="text-xs text-cyan-300 font-medium">
+                        {sess.careerTitle} · {sess.mode} Round
                       </p>
-                      <h4 className="font-display text-lg font-semibold text-slate-900 mt-1">
-                        {q.question}
-                      </h4>
+                      <p className="text-sm font-semibold text-white mt-0.5">
+                        {sess.question}
+                      </p>
                     </div>
-                    {typeof q.score === 'number' && (
-                      <span className="font-mono text-sm font-bold text-blue-700 tabular-nums shrink-0">
-                        Score: {q.score}/100
+                    <div className="flex items-center gap-3 shrink-0 font-mono text-xs tabular-nums">
+                      <span className="text-cyan-300">
+                        Clarity {sess.clarityScore}/10
                       </span>
-                    )}
-                  </div>
-
-                  <p className="text-xs text-slate-500">
-                    <strong className="text-slate-700">What interviewers evaluate: </strong>
-                    {q.whatInterviewersLookFor}
-                  </p>
-
-                  <div className="space-y-3">
-                    <textarea
-                      rows={4}
-                      value={answers[q.id] ?? q.userAnswer ?? ''}
-                      onChange={(e) =>
-                        setAnswers((prev) => ({ ...prev, [q.id]: e.target.value }))
-                      }
-                      placeholder="Draft your structured response (Situation, Task, Action, Result)..."
-                      className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-lg"
-                    />
-                    <div className="flex justify-end">
-                      <button
-                        type="button"
-                        onClick={() => void handleEvaluate(q.id)}
-                        disabled={
-                          evaluatingId === q.id ||
-                          !(answers[q.id] ?? q.userAnswer ?? '').trim()
-                        }
-                        className="px-4 py-2 rounded-lg bg-blue-600 text-white text-xs font-medium hover:bg-blue-700 transition-colors flex items-center gap-2 cursor-pointer disabled:opacity-50"
-                      >
-                        {evaluatingId === q.id ? (
-                          <>
-                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                            <span>Evaluating Response…</span>
-                          </>
-                        ) : (
-                          <span>Submit for AI Feedback</span>
-                        )}
-                      </button>
+                      <span className="text-violet-300">
+                        Depth {sess.depthScore}/10
+                      </span>
                     </div>
                   </div>
 
-                  {q.feedback && (
-                    <div className="pt-4 border-t border-slate-100 grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
-                      <div className="p-4 rounded-lg bg-slate-50 border border-slate-200">
-                        <p className="text-xs font-semibold text-slate-900 mb-1">
-                          Coach Feedback
-                        </p>
-                        <p className="text-slate-700 leading-relaxed">{q.feedback}</p>
-                      </div>
-                      {q.improvedAnswer && (
-                        <div className="p-4 rounded-lg bg-blue-50/50 border border-blue-200">
-                          <p className="text-xs font-semibold text-blue-900 mb-1">
-                            Elevated Model Response
-                          </p>
-                          <p className="text-slate-700 leading-relaxed">{q.improvedAnswer}</p>
-                        </div>
-                      )}
-                    </div>
-                  )}
+                  <div className="space-y-2 text-xs">
+                    <p className="text-slate-200 leading-relaxed">
+                      <strong className="text-white">Feedback: </strong>
+                      {sess.feedback}
+                    </p>
+                    <p className="text-emerald-300 leading-relaxed">
+                      <strong className="text-white">Stronger Framing: </strong>
+                      {sess.suggestedFraming}
+                    </p>
+                  </div>
+
+                  <div className="pt-2 border-t border-slate-800/80 flex items-center justify-between gap-2">
+                    <span className="text-[11px] text-slate-400 flex items-center gap-1">
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" aria-hidden="true" />
+                      <span>Follow-up ready</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setQuestion(sess.followUpQuestion);
+                        setAnswer('');
+                      }}
+                      className="text-xs font-medium text-cyan-400 hover:text-cyan-300 cursor-pointer"
+                    >
+                      Practice Follow-Up Question
+                    </button>
+                  </div>
                 </article>
-              ))}
-            </div>
-          )}
+              ))
+            )}
+          </section>
         </div>
       )}
     </div>

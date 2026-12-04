@@ -1,325 +1,268 @@
-import { useState } from 'react';
-import { Loader2, RefreshCw } from 'lucide-react';
-import type { SkillItem, UserProfile } from '../types/career.ts';
+import {
+  PolarAngleAxis,
+  PolarGrid,
+  PolarRadiusAxis,
+  Radar,
+  RadarChart,
+  ResponsiveContainer,
+  Tooltip,
+} from 'recharts';
+import { BookOpen } from 'lucide-react';
+import type {
+  AppScreen,
+  CareerCatalogItem,
+  StudentWorkspace,
+} from '../types/career.ts';
 
 interface SkillGapViewProps {
-  profile: UserProfile;
-  onRunSkillGapAnalysis: (targetRole: string) => Promise<string>;
-  onUpdateSkillLevel: (skillId: string, level: number) => Promise<void>;
-}
-
-function SkillRadarChart({ skills }: { skills: SkillItem[] }) {
-  const displaySkills = skills.slice(0, 6);
-  if (displaySkills.length < 3) return null;
-
-  const size = 280;
-  const center = size / 2;
-  const maxRadius = 96;
-  const count = displaySkills.length;
-
-  const getPoint = (index: number, level: number) => {
-    const angle = (Math.PI * 2 * index) / count - Math.PI / 2;
-    const r = (level / 5) * maxRadius;
-    return {
-      x: center + r * Math.cos(angle),
-      y: center + r * Math.sin(angle),
-    };
-  };
-
-  const toPolygon = (levels: number[]) =>
-    levels
-      .map((lvl, idx) => {
-        const p = getPoint(idx, lvl);
-        return `${p.x.toFixed(1)},${p.y.toFixed(1)}`;
-      })
-      .join(' ');
-
-  const targetPoly = toPolygon(displaySkills.map((s) => s.targetLevel));
-  const currentPoly = toPolygon(displaySkills.map((s) => s.currentLevel));
-
-  return (
-    <svg
-      viewBox={`0 0 ${size} ${size}`}
-      className="w-full max-w-[280px] mx-auto"
-      role="img"
-      aria-label="Skill gap comparison radar chart"
-    >
-      {[1, 2, 3, 4, 5].map((ring) => (
-        <polygon
-          key={ring}
-          points={toPolygon(displaySkills.map(() => ring))}
-          fill="none"
-          stroke="#e2e8f0"
-          strokeWidth={1}
-        />
-      ))}
-      {displaySkills.map((skill, idx) => {
-        const edge = getPoint(idx, 5);
-        const labelPt = getPoint(idx, 6.15);
-        return (
-          <g key={skill.id}>
-            <line
-              x1={center}
-              y1={center}
-              x2={edge.x}
-              y2={edge.y}
-              stroke="#e2e8f0"
-              strokeWidth={1}
-            />
-            <text
-              x={labelPt.x}
-              y={labelPt.y}
-              textAnchor="middle"
-              dominantBaseline="middle"
-              className="fill-slate-600 text-[9px] font-medium"
-            >
-              {skill.name.length > 14 ? `${skill.name.slice(0, 13)}…` : skill.name}
-            </text>
-          </g>
-        );
-      })}
-      <polygon
-        points={targetPoly}
-        fill="rgba(148, 163, 184, 0.22)"
-        stroke="#64748b"
-        strokeWidth={1.5}
-        strokeDasharray="4 2"
-      />
-      <polygon
-        points={currentPoly}
-        fill="rgba(37, 99, 235, 0.22)"
-        stroke="#2563eb"
-        strokeWidth={2}
-      />
-    </svg>
-  );
+  workspace: StudentWorkspace;
+  catalog: CareerCatalogItem[];
+  onSelectTarget: (careerId: string) => Promise<void>;
+  onUpdateSkillProficiency: (name: string, proficiency: number) => Promise<void>;
+  onNavigate: (screen: AppScreen) => void;
 }
 
 export function SkillGapView({
-  profile,
-  onRunSkillGapAnalysis,
-  onUpdateSkillLevel,
+  workspace,
+  catalog,
+  onSelectTarget,
+  onUpdateSkillProficiency,
+  onNavigate,
 }: SkillGapViewProps) {
-  const [roleInput, setRoleInput] = useState(profile.targetRole);
-  const [loading, setLoading] = useState(false);
-  const [summary, setSummary] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [categoryFilter, setCategoryFilter] = useState<string>('all');
-
-  async function handleAnalyze() {
-    if (!roleInput.trim()) return;
-    setError(null);
-    setLoading(true);
-    try {
-      const msg = await onRunSkillGapAnalysis(roleInput.trim());
-      setSummary(msg);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to analyze skill gaps.');
-    } finally {
-      setLoading(false);
-    }
+  if (catalog.length === 0) {
+    return (
+      <div className="glass-panel rounded-2xl p-8 text-sm text-slate-400">
+        Loading structured career requirements…
+      </div>
+    );
   }
 
-  const filteredSkills =
-    categoryFilter === 'all'
-      ? profile.skills
-      : profile.skills.filter((s) => s.category === categoryFilter);
+  const targetCareer =
+    catalog.find((c) => c.id === workspace.targetCareerId) || catalog[0];
 
-  const criticalCount = profile.skills.filter((s) => s.priority === 'Critical').length;
-  const strengthCount = profile.skills.filter((s) => s.priority === 'Strength').length;
+  const skillMap = new Map(
+    workspace.skills.map((s) => [s.name.toLowerCase(), s.proficiency])
+  );
+
+  const comparisonRows = targetCareer.skillRequirements.map((req) => {
+    const currentLevel = skillMap.get(req.skillName.toLowerCase()) ?? 1;
+    const gap = Math.max(0, req.requiredLevel - currentLevel);
+    return {
+      ...req,
+      currentLevel,
+      gap,
+      status: gap === 0 ? 'Ready' : gap >= 2 ? 'Missing / Critical' : 'Developing',
+    };
+  });
+
+  const radarData = comparisonRows.map((row) => ({
+    skill:
+      row.skillName.length > 16
+        ? `${row.skillName.slice(0, 15)}…`
+        : row.skillName,
+    Current: row.currentLevel,
+    Required: row.requiredLevel,
+  }));
+
+  const readyCount = comparisonRows.filter((r) => r.gap === 0).length;
+  const missingCount = comparisonRows.filter((r) => r.gap > 0).length;
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div>
-          <h2 className="font-display text-2xl font-bold text-slate-900">
-            Intelligent Skill Gap Analyzer
+          <p className="text-xs font-medium text-cyan-400">
+            Structured Capability Benchmark
+          </p>
+          <h2 className="font-display text-2xl md:text-3xl font-bold text-white mt-1">
+            Skill Gap Analyzer
           </h2>
-          <p className="text-sm text-slate-600 mt-0.5">
-            Benchmark your current proficiency against live industry expectations for any target role.
+          <p className="text-sm text-slate-400 mt-0.5">
+            Compare your current proficiencies against structured requirements for your target role.
           </p>
         </div>
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-          <input
-            type="text"
-            value={roleInput}
-            onChange={(e) => setRoleInput(e.target.value)}
-            placeholder="Target Role (e.g., AI Product Manager)"
-            className="px-3.5 py-2 text-sm border border-slate-200 rounded-lg bg-white text-slate-900 min-w-[240px]"
-          />
+
+        <div className="flex items-center gap-3">
+          <select
+            value={targetCareer.id}
+            onChange={(e) => void onSelectTarget(e.target.value)}
+            aria-label="Select target career for skill gap analysis"
+            className="px-3.5 py-2 text-sm rounded-lg bg-slate-900 border border-slate-700 text-white"
+          >
+            {catalog.map((c) => (
+              <option key={c.id} value={c.id}>
+                Target: {c.title}
+              </option>
+            ))}
+          </select>
           <button
             type="button"
-            onClick={handleAnalyze}
-            disabled={loading || !roleInput.trim()}
-            className="px-4 py-2 rounded-lg bg-blue-600 text-white text-xs font-medium hover:bg-blue-700 transition-colors flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap disabled:opacity-60"
+            onClick={() => onNavigate('roadmap')}
+            className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
           >
-            {loading ? (
-              <>
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                <span>Analyzing Market Benchmarks…</span>
-              </>
-            ) : (
-              <>
-                <RefreshCw className="w-3.5 h-3.5" />
-                <span>Analyze Gaps for Role</span>
-              </>
-            )}
+            Turn Gaps into Roadmap
           </button>
         </div>
       </div>
 
-      {error && (
-        <div
-          role="alert"
-          className="p-4 rounded-xl border border-red-200 bg-red-50 text-sm text-red-700"
-        >
-          {error}
-        </div>
-      )}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <section className="lg:col-span-5 glass-panel rounded-2xl p-6 space-y-4">
+          <div>
+            <h3 className="font-display text-lg font-semibold text-white">
+              {targetCareer.title} Capability Radar
+            </h3>
+            <p className="text-xs text-slate-400 mt-0.5">
+              Cyan = Current proficiency · Violet = Target requirement
+            </p>
+          </div>
 
-      {summary && (
-        <div className="p-4 rounded-xl border border-blue-200 bg-blue-50/70 text-sm text-slate-800">
-          {summary}
-        </div>
-      )}
+          <div className="h-72 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <RadarChart data={radarData}>
+                <PolarGrid stroke="#334155" />
+                <PolarAngleAxis
+                  dataKey="skill"
+                  tick={{ fill: '#cbd5e1', fontSize: 10 }}
+                />
+                <PolarRadiusAxis
+                  angle={30}
+                  domain={[0, 5]}
+                  tick={{ fill: '#64748b', fontSize: 10 }}
+                />
+                <Radar
+                  name="Required"
+                  dataKey="Required"
+                  stroke="#8b5cf6"
+                  fill="#8b5cf6"
+                  fillOpacity={0.22}
+                />
+                <Radar
+                  name="Current"
+                  dataKey="Current"
+                  stroke="#22d3ee"
+                  fill="#22d3ee"
+                  fillOpacity={0.35}
+                />
+                <Tooltip
+                  contentStyle={{
+                    backgroundColor: '#0f172a',
+                    borderColor: '#334155',
+                    borderRadius: '10px',
+                    color: '#f8fafc',
+                    fontSize: '12px',
+                  }}
+                />
+              </RadarChart>
+            </ResponsiveContainer>
+          </div>
 
-      {profile.skills.length === 0 ? (
-        <div className="bg-white border border-slate-200 rounded-xl p-10 text-center space-y-3">
-          <h3 className="font-display text-lg font-semibold text-slate-900">
-            No skill benchmark generated yet
-          </h3>
-          <p className="text-sm text-slate-600 max-w-md mx-auto">
-            Enter a target career above and click Analyze Gaps for Role to compare your capabilities against industry expectations.
-          </p>
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          <section className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-6 flex flex-col justify-between">
+          <div className="grid grid-cols-3 gap-3 pt-4 border-t border-slate-800 text-center">
             <div>
-              <h3 className="font-display text-lg font-semibold text-slate-900">
-                Capability Footprint
-              </h3>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Blue solid = Current level · Dashed gray = {profile.targetRole} target
+              <p className="font-mono text-xl font-bold text-white tabular-nums">
+                {comparisonRows.length}
               </p>
+              <p className="text-xs text-slate-400">Required Skills</p>
             </div>
-            <div className="my-6">
-              <SkillRadarChart skills={profile.skills} />
+            <div>
+              <p className="font-mono text-xl font-bold text-emerald-400 tabular-nums">
+                {readyCount}
+              </p>
+              <p className="text-xs text-slate-400">Ready</p>
             </div>
-            <div className="grid grid-cols-3 gap-3 pt-4 border-t border-slate-100 text-center">
-              <div>
-                <p className="font-mono text-xl font-semibold text-slate-900 tabular-nums">
-                  {profile.skills.length}
-                </p>
-                <p className="text-xs text-slate-500">Tracked Skills</p>
-              </div>
-              <div>
-                <p className="font-mono text-xl font-semibold text-amber-700 tabular-nums">
-                  {criticalCount}
-                </p>
-                <p className="text-xs text-slate-500">Critical Gaps</p>
-              </div>
-              <div>
-                <p className="font-mono text-xl font-semibold text-emerald-700 tabular-nums">
-                  {strengthCount}
-                </p>
-                <p className="text-xs text-slate-500">Ready Strengths</p>
-              </div>
+            <div>
+              <p className="font-mono text-xl font-bold text-amber-400 tabular-nums">
+                {missingCount}
+              </p>
+              <p className="text-xs text-slate-400">Gaps Open</p>
             </div>
-          </section>
+          </div>
+        </section>
 
-          <section className="lg:col-span-7 bg-white border border-slate-200 rounded-xl overflow-hidden">
-            <div className="px-6 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <h3 className="font-display text-lg font-semibold text-slate-900">
-                  Interactive Skill Gap Matrix
-                </h3>
-                <p className="text-xs text-slate-500">
-                  Update your proficiency (1–5) as you build skills
-                </p>
-              </div>
-              <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
-                {['all', 'technical', 'analytical', 'domain', 'leadership'].map((cat) => (
-                  <button
-                    key={cat}
-                    type="button"
-                    onClick={() => setCategoryFilter(cat)}
-                    className={`px-2.5 py-1 text-xs font-medium rounded-md capitalize transition-colors cursor-pointer whitespace-nowrap ${
-                      categoryFilter === cat
-                        ? 'bg-white text-slate-900 shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    {cat}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="divide-y divide-slate-100">
-              {filteredSkills.map((skill) => {
-                const gap = Math.max(0, skill.targetLevel - skill.currentLevel);
-                return (
-                  <div
-                    key={skill.id}
-                    className="px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:bg-slate-50/70 transition-colors"
-                  >
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2 text-xs text-slate-500">
-                        <span className="capitalize">{skill.category}</span>
-                        <span aria-hidden="true">·</span>
-                        <span>{skill.marketDemand} Demand</span>
-                        <span aria-hidden="true">·</span>
-                        <span
-                          className={`font-semibold ${
-                            skill.priority === 'Critical'
-                              ? 'text-amber-700'
-                              : skill.priority === 'Strength'
-                                ? 'text-emerald-700'
-                                : 'text-blue-700'
-                          }`}
-                        >
-                          {skill.priority}
-                        </span>
-                      </div>
-                      <p className="text-sm font-semibold text-slate-900 mt-1">
-                        {skill.name}
-                      </p>
+        <section className="lg:col-span-7 space-y-3">
+          {comparisonRows.map((row) => {
+            const pct = Math.min(100, Math.round((row.currentLevel / row.requiredLevel) * 100));
+            return (
+              <article
+                key={row.skillName}
+                className="glass-panel rounded-xl p-5 space-y-3"
+              >
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <div className="flex items-center gap-2 text-xs text-slate-400">
+                      <span>{row.category}</span>
+                      <span aria-hidden="true">·</span>
+                      <span>Priority: {row.priority}</span>
+                      <span aria-hidden="true">·</span>
+                      <span
+                        className={`font-semibold ${
+                          row.gap === 0
+                            ? 'text-emerald-400'
+                            : row.gap >= 2
+                              ? 'text-amber-300'
+                              : 'text-cyan-300'
+                        }`}
+                      >
+                        {row.status}
+                      </span>
                     </div>
-
-                    <div className="flex items-center gap-4 shrink-0">
-                      <div className="flex items-center gap-1" role="group" aria-label={`Set proficiency for ${skill.name}`}>
-                        {[1, 2, 3, 4, 5].map((lvl) => (
-                          <button
-                            key={lvl}
-                            type="button"
-                            onClick={() => onUpdateSkillLevel(skill.id, lvl)}
-                            className={`w-7 h-7 rounded-md text-xs font-mono font-medium transition-colors cursor-pointer ${
-                              lvl <= skill.currentLevel
-                                ? 'bg-blue-600 text-white'
-                                : 'bg-slate-100 text-slate-500 hover:bg-slate-200'
-                            }`}
-                          >
-                            {lvl}
-                          </button>
-                        ))}
-                      </div>
-                      <div className="text-right min-w-[76px]">
-                        <p className="font-mono text-xs font-semibold text-slate-900 tabular-nums">
-                          Target: {skill.targetLevel}/5
-                        </p>
-                        <p className="text-xs text-slate-500">
-                          {gap === 0 ? 'On target' : `Gap: -${gap}`}
-                        </p>
-                      </div>
-                    </div>
+                    <h4 className="font-display text-base font-semibold text-white mt-1">
+                      {row.skillName}
+                    </h4>
                   </div>
-                );
-              })}
-            </div>
-          </section>
-        </div>
-      )}
+
+                  <div className="flex items-center gap-1 shrink-0" role="group" aria-label={`Set ${row.skillName} proficiency level`}>
+                    {[1, 2, 3, 4, 5].map((lvl) => (
+                      <button
+                        key={lvl}
+                        type="button"
+                        aria-label={`${row.skillName} level ${lvl} of 5`}
+                        aria-pressed={lvl === row.currentLevel}
+                        onClick={() => void onUpdateSkillProficiency(row.skillName, lvl)}
+                        className={`w-7 h-7 rounded-md font-mono text-xs font-medium transition-colors cursor-pointer ${
+                          lvl <= row.currentLevel
+                            ? 'bg-cyan-500 text-slate-950 font-bold'
+                            : 'bg-slate-900 border border-slate-800 text-slate-400 hover:border-slate-700'
+                        }`}
+                      >
+                        {lvl}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <div className="flex justify-between font-mono text-xs text-slate-400 tabular-nums">
+                    <span>Current: {row.currentLevel}/5</span>
+                    <span>Required: {row.requiredLevel}/5</span>
+                  </div>
+                  <div className="h-2 rounded-full bg-slate-900 overflow-hidden">
+                    <div
+                      className={`h-full rounded-full transition-all ${
+                        row.gap === 0
+                          ? 'bg-emerald-500'
+                          : row.gap >= 2
+                            ? 'bg-amber-500'
+                            : 'bg-cyan-400'
+                      }`}
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+                </div>
+
+                <div className="pt-2 border-t border-slate-800/80 flex items-center justify-between gap-3 text-xs text-slate-300">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <BookOpen className="w-3.5 h-3.5 text-blue-400 shrink-0" />
+                    <span className="truncate">
+                      Suggested {row.resourceType}:{' '}
+                      <strong className="text-white">{row.resourceTitle}</strong> ({row.resourceProvider})
+                    </span>
+                  </div>
+                </div>
+              </article>
+            );
+          })}
+        </section>
+      </div>
     </div>
   );
 }

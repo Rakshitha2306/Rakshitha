@@ -1,207 +1,393 @@
-import { useState } from 'react';
-import { AppShell } from './components/AppShell.tsx';
-import { AuthGate } from './components/AuthGate.tsx';
-import { CareerDiscoveryView } from './components/CareerDiscoveryView.tsx';
-import { DashboardView } from './components/DashboardView.tsx';
+import { useEffect, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import { AuthScreen } from './components/AuthScreen.tsx';
+import { CareerAssistantView } from './components/CareerAssistantView.tsx';
+import { CareerDnaAssessmentView } from './components/CareerDnaAssessmentView.tsx';
+import { CareerExplorerView } from './components/CareerExplorerView.tsx';
+import { CareerIntelligenceView } from './components/CareerIntelligenceView.tsx';
+import { CareerResultsView } from './components/CareerResultsView.tsx';
+import { FuturePathSimulatorView } from './components/FuturePathSimulatorView.tsx';
+import { LandingPage } from './components/LandingPage.tsx';
 import { LearningHubView } from './components/LearningHubView.tsx';
-import { MarketIntelligenceView } from './components/MarketIntelligenceView.tsx';
-import { MentorChatView } from './components/MentorChatView.tsx';
+import { OnboardingView } from './components/OnboardingView.tsx';
+import { ProfileSettingsView } from './components/ProfileSettingsView.tsx';
 import { ResumeInterviewView } from './components/ResumeInterviewView.tsx';
 import { RoadmapView } from './components/RoadmapView.tsx';
 import { SkillGapView } from './components/SkillGapView.tsx';
+import { StudentDashboardView } from './components/StudentDashboardView.tsx';
+import { WorkspaceShell } from './components/WorkspaceShell.tsx';
 import { api, setAuthToken } from './lib/api.ts';
 import type {
-  CareerAssessment,
+  AccessibilityPreferences,
+  AppScreen,
+  CareerCatalogItem,
+  CareerDnaResponses,
   LearningStatus,
-  UserProfile,
-  WorkspaceSection,
+  MatchingWeights,
+  RoadmapHorizon,
+  StudentSkill,
+  StudentWorkspace,
+  StudyYear,
 } from './types/career.ts';
 
 export default function App() {
-  const [profile, setProfile] = useState<UserProfile | null>(null);
-  const [activeSection, setActiveSection] = useState<WorkspaceSection>('dashboard');
-  const [resettingDemo, setResettingDemo] = useState(false);
+  const [screen, setScreen] = useState<AppScreen>('landing');
+  const [workspace, setWorkspace] = useState<StudentWorkspace | null>(null);
+  const [catalog, setCatalog] = useState<CareerCatalogItem[]>([]);
+  const [skillsCatalog, setSkillsCatalog] = useState<
+    { name: string; category: StudentSkill['category'] }[]
+  >([]);
+  const [demoLoading, setDemoLoading] = useState(false);
 
-  function handleAuthenticated(nextProfile: UserProfile) {
-    setProfile(nextProfile);
-    setActiveSection(
-      nextProfile.recommendations.length > 0 ? 'dashboard' : 'discovery'
-    );
+  useEffect(() => {
+    api
+      .getCatalog()
+      .then((res) => {
+        setCatalog(res.careers);
+        setSkillsCatalog(res.skills);
+      })
+      .catch((err) => {
+        console.error('Failed to load career catalog:', err);
+      });
+  }, []);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    const a11y = workspace?.accessibility;
+    root.classList.toggle('a11y-high-contrast', Boolean(a11y?.highContrast));
+    root.classList.toggle('a11y-large-text', Boolean(a11y?.largeText));
+    root.classList.toggle('a11y-reduced-motion', Boolean(a11y?.reducedMotion));
+  }, [
+    workspace?.accessibility?.highContrast,
+    workspace?.accessibility?.largeText,
+    workspace?.accessibility?.reducedMotion,
+  ]);
+
+  async function handleLaunchDemo() {
+    setDemoLoading(true);
+    try {
+      const res = await api.startDemo();
+      setAuthToken(res.token);
+      setWorkspace(res.workspace);
+      setScreen('dashboard');
+    } finally {
+      setDemoLoading(false);
+    }
+  }
+
+  function handleAuthSuccess(ws: StudentWorkspace) {
+    setWorkspace(ws);
+    if (!ws.onboardingCompleted) {
+      setScreen('onboarding');
+    } else if (!ws.dna.completedAt) {
+      setScreen('assessment');
+    } else {
+      setScreen('dashboard');
+    }
   }
 
   function handleSignOut() {
     setAuthToken(null);
-    setProfile(null);
-    setActiveSection('dashboard');
+    setWorkspace(null);
+    setScreen('landing');
   }
 
-  async function handleResetDemo() {
-    setResettingDemo(true);
-    try {
-      const res = await api.resetDemo();
-      setProfile(res.profile);
-    } finally {
-      setResettingDemo(false);
-    }
+  async function handleSaveOnboarding(payload: {
+    fullName: string;
+    college: string;
+    branch: string;
+    yearOfStudy: StudyYear;
+    educationBackground: string;
+    interests: string[];
+    skills: StudentSkill[];
+    careerPreferences: string[];
+    longTermGoals: string;
+    onboardingCompleted: boolean;
+  }) {
+    const res = await api.updateWorkspace(payload);
+    setWorkspace(res.workspace);
   }
 
-  async function handleToggleMilestone(milestoneId: string) {
-    const res = await api.updateWorkspace({ toggleMilestoneId: milestoneId });
-    setProfile(res.profile);
+  async function handleSubmitAssessment(dna: CareerDnaResponses) {
+    const res = await api.submitAssessment(dna, workspace?.weights);
+    setWorkspace(res.workspace);
+    setScreen('results');
   }
 
-  async function handleSelectTargetRole(roleTitle: string) {
-    const res = await api.updateWorkspace({ targetRole: roleTitle });
-    setProfile(res.profile);
+  async function handleRecalculate(weights: MatchingWeights) {
+    const res = await api.recalculateMatches(weights);
+    setWorkspace(res.workspace);
   }
 
-  async function handleRunDiscovery(
-    assessment: CareerAssessment,
-    skillNames: string[]
-  ) {
-    const res = await api.discoverCareer(assessment, skillNames);
-    setProfile(res.profile);
+  async function handleSelectTarget(careerId: string, navigateTo?: AppScreen) {
+    const res = await api.updateWorkspace({ targetCareerId: careerId });
+    setWorkspace(res.workspace);
+    if (navigateTo) setScreen(navigateTo);
   }
 
-  async function handleRunSkillGapAnalysis(targetRole: string): Promise<string> {
-    const res = await api.analyzeSkillGaps(targetRole);
-    setProfile(res.profile);
-    return res.summary;
+  async function handleToggleSave(careerId: string) {
+    const res = await api.updateWorkspace({ toggleSaveCareerId: careerId });
+    setWorkspace(res.workspace);
   }
 
-  async function handleUpdateSkillLevel(skillId: string, level: number) {
+  async function handleUpdateSkillProficiency(name: string, proficiency: number) {
     const res = await api.updateWorkspace({
-      updateSkill: { id: skillId, currentLevel: level },
+      updateSkillProficiency: { name, proficiency },
     });
-    setProfile(res.profile);
+    setWorkspace(res.workspace);
   }
 
-  async function handleRegenerateRoadmap(targetRole: string) {
-    const res = await api.generateRoadmap(targetRole);
-    setProfile(res.profile);
+  async function handleSetLearningProgress(key: string, status: LearningStatus) {
+    const res = await api.updateWorkspace({
+      setLearningProgress: { key, status },
+    });
+    setWorkspace(res.workspace);
   }
 
-  async function handleSendMentorMessage(message: string) {
-    const res = await api.sendMentorMessage(message);
-    setProfile(res.profile);
+  async function handleGenerateRoadmap(careerId: string) {
+    const res = await api.generateRoadmap(careerId);
+    setWorkspace(res.workspace);
   }
 
-  async function handleFetchMarketIntelligence(role: string, location: string) {
-    const res = await api.fetchMarketIntelligence(role, location);
-    setProfile(res.profile);
+  async function handleSelectSavedRoadmap(roadmapId: string) {
+    const res = await api.updateWorkspace({ selectRoadmapId: roadmapId });
+    setWorkspace(res.workspace);
+  }
+
+  async function handleToggleTask(roadmapId: string, taskId: string) {
+    const res = await api.updateWorkspace({
+      toggleTask: { roadmapId, taskId },
+    });
+    setWorkspace(res.workspace);
+  }
+
+  async function handleAddCustomTask(
+    roadmapId: string,
+    title: string,
+    horizon: RoadmapHorizon,
+    skillObjective: string
+  ) {
+    const res = await api.updateWorkspace({
+      addCustomTask: { roadmapId, title, horizon, skillObjective },
+    });
+    setWorkspace(res.workspace);
+  }
+
+  async function handleSimulate(careerIds: [string, string, string]) {
+    const res = await api.simulatePaths(careerIds);
+    setWorkspace(res.workspace);
+  }
+
+  async function handleFetchIntelligence(careerId: string) {
+    const res = await api.fetchIntelligence(careerId);
+    setWorkspace(res.workspace);
   }
 
   async function handleAnalyzeResume(
+    careerId: string,
     resumeText: string,
-    jobDescription: string,
-    targetRole: string
+    jobDescription?: string
   ) {
-    const res = await api.analyzeResume(resumeText, jobDescription, targetRole);
-    setProfile(res.profile);
+    const res = await api.analyzeResume(careerId, resumeText, jobDescription);
+    setWorkspace(res.workspace);
   }
 
-  async function handleGenerateInterviewQuestions(
-    category: 'Behavioral' | 'Technical' | 'Strategy',
-    targetRole: string
-  ) {
-    const res = await api.generateInterviewQuestions(category, targetRole);
-    setProfile(res.profile);
-  }
-
-  async function handleEvaluateInterviewAnswer(
-    questionId: string,
+  async function handleEvaluateInterview(
+    careerId: string,
+    mode: 'Technical' | 'Behavioral' | 'Project Walkthrough',
+    question: string,
     answer: string
   ) {
-    const res = await api.evaluateInterviewAnswer(questionId, answer);
-    setProfile(res.profile);
+    const res = await api.evaluateInterview(careerId, mode, question, answer);
+    setWorkspace(res.workspace);
   }
 
-  async function handleUpdateLearningStatus(id: string, status: LearningStatus) {
-    const res = await api.updateWorkspace({ updateLearning: { id, status } });
-    setProfile(res.profile);
+  async function handleAskAssistant(message: string) {
+    const res = await api.askAssistant(message);
+    setWorkspace(res.workspace);
   }
 
-  async function handleRefreshLearningHub() {
-    const res = await api.refreshLearningHub();
-    setProfile(res.profile);
+  async function handleUpdateProfile(patch: {
+    fullName: string;
+    college: string;
+    branch: string;
+    yearOfStudy: StudyYear;
+    educationBackground: string;
+    longTermGoals: string;
+  }) {
+    const res = await api.updateWorkspace(patch);
+    setWorkspace(res.workspace);
   }
 
-  if (!profile) {
-    return <AuthGate onAuthenticated={handleAuthenticated} />;
+  async function handleUpdateAccessibility(
+    patch: Partial<AccessibilityPreferences>
+  ) {
+    const res = await api.updateWorkspace({ accessibility: patch });
+    setWorkspace(res.workspace);
   }
+
+  async function handleResetDemo() {
+    const res = await api.resetDemo();
+    setWorkspace(res.workspace);
+  }
+
+  if (!workspace || screen === 'landing') {
+    if (screen === 'auth') {
+      return (
+        <AuthScreen
+          onBack={() => setScreen('landing')}
+          onSuccess={handleAuthSuccess}
+        />
+      );
+    }
+    return (
+      <LandingPage
+        onLaunchDemo={() => void handleLaunchDemo()}
+        onGoToAuth={() => setScreen('auth')}
+        demoLoading={demoLoading}
+      />
+    );
+  }
+
+  const reduceMotion = workspace.accessibility.reducedMotion;
 
   return (
-    <AppShell
-      profile={profile}
-      activeSection={activeSection}
-      onSelectSection={setActiveSection}
+    <WorkspaceShell
+      workspace={workspace}
+      activeScreen={screen}
+      onSelectScreen={setScreen}
+      onUpdateAccessibility={handleUpdateAccessibility}
       onSignOut={handleSignOut}
-      onResetDemo={profile.isDemo ? handleResetDemo : undefined}
-      resettingDemo={resettingDemo}
     >
-      {activeSection === 'dashboard' && (
-        <DashboardView
-          profile={profile}
-          onNavigate={setActiveSection}
-          onToggleMilestone={handleToggleMilestone}
-          onSelectTargetRole={handleSelectTargetRole}
-        />
-      )}
+      <AnimatePresence mode="wait">
+        <motion.div
+          key={screen}
+          initial={reduceMotion ? false : { opacity: 0, y: 6 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={reduceMotion ? undefined : { opacity: 0, y: -4 }}
+          transition={{ duration: reduceMotion ? 0 : 0.16 }}
+        >
+          {screen === 'dashboard' && (
+            <StudentDashboardView
+              workspace={workspace}
+              catalog={catalog}
+              onNavigate={setScreen}
+              onToggleTask={handleToggleTask}
+            />
+          )}
 
-      {activeSection === 'discovery' && (
-        <CareerDiscoveryView
-          profile={profile}
-          onRunDiscovery={handleRunDiscovery}
-          onSelectTargetRole={handleSelectTargetRole}
-        />
-      )}
+          {screen === 'onboarding' && (
+            <OnboardingView
+              workspace={workspace}
+              availableSkills={skillsCatalog}
+              onSaveOnboarding={handleSaveOnboarding}
+              onProceedToAssessment={() => setScreen('assessment')}
+            />
+          )}
 
-      {activeSection === 'skill-gaps' && (
-        <SkillGapView
-          profile={profile}
-          onRunSkillGapAnalysis={handleRunSkillGapAnalysis}
-          onUpdateSkillLevel={handleUpdateSkillLevel}
-        />
-      )}
+          {screen === 'assessment' && (
+            <CareerDnaAssessmentView
+              workspace={workspace}
+              onSubmitAssessment={handleSubmitAssessment}
+            />
+          )}
 
-      {activeSection === 'roadmap' && (
-        <RoadmapView
-          profile={profile}
-          onToggleMilestone={handleToggleMilestone}
-          onRegenerateRoadmap={handleRegenerateRoadmap}
-        />
-      )}
+          {screen === 'results' && (
+            <CareerResultsView
+              workspace={workspace}
+              onRecalculate={handleRecalculate}
+              onSelectTarget={handleSelectTarget}
+              onToggleSave={handleToggleSave}
+              onNavigate={setScreen}
+            />
+          )}
 
-      {activeSection === 'mentor' && (
-        <MentorChatView
-          profile={profile}
-          onSendMessage={handleSendMentorMessage}
-        />
-      )}
+          {screen === 'explorer' && (
+            <CareerExplorerView
+              workspace={workspace}
+              catalog={catalog}
+              onToggleSave={handleToggleSave}
+              onSelectTarget={handleSelectTarget}
+            />
+          )}
 
-      {activeSection === 'intelligence' && (
-        <MarketIntelligenceView
-          profile={profile}
-          onFetchIntelligence={handleFetchMarketIntelligence}
-        />
-      )}
+          {screen === 'skill-gaps' && (
+            <SkillGapView
+              workspace={workspace}
+              catalog={catalog}
+              onSelectTarget={(id) => handleSelectTarget(id)}
+              onUpdateSkillProficiency={handleUpdateSkillProficiency}
+              onNavigate={setScreen}
+            />
+          )}
 
-      {activeSection === 'resume-interview' && (
-        <ResumeInterviewView
-          profile={profile}
-          onAnalyzeResume={handleAnalyzeResume}
-          onGenerateQuestions={handleGenerateInterviewQuestions}
-          onEvaluateAnswer={handleEvaluateInterviewAnswer}
-        />
-      )}
+          {screen === 'learning-hub' && (
+            <LearningHubView
+              workspace={workspace}
+              catalog={catalog}
+              onSetLearningProgress={handleSetLearningProgress}
+              onNavigate={setScreen}
+            />
+          )}
 
-      {activeSection === 'learning' && (
-        <LearningHubView
-          profile={profile}
-          onUpdateStatus={handleUpdateLearningStatus}
-          onRefreshRecommendations={handleRefreshLearningHub}
-        />
-      )}
-    </AppShell>
+          {screen === 'roadmap' && (
+            <RoadmapView
+              workspace={workspace}
+              catalog={catalog}
+              onGenerateRoadmap={handleGenerateRoadmap}
+              onSelectSavedRoadmap={handleSelectSavedRoadmap}
+              onToggleTask={handleToggleTask}
+              onAddCustomTask={handleAddCustomTask}
+            />
+          )}
+
+          {screen === 'simulator' && (
+            <FuturePathSimulatorView
+              workspace={workspace}
+              catalog={catalog}
+              onSimulate={handleSimulate}
+              onSelectTarget={handleSelectTarget}
+            />
+          )}
+
+          {screen === 'intelligence' && (
+            <CareerIntelligenceView
+              workspace={workspace}
+              catalog={catalog}
+              onFetchIntelligence={handleFetchIntelligence}
+            />
+          )}
+
+          {screen === 'resume-interview' && (
+            <ResumeInterviewView
+              workspace={workspace}
+              catalog={catalog}
+              onAnalyzeResume={handleAnalyzeResume}
+              onEvaluateInterview={handleEvaluateInterview}
+            />
+          )}
+
+          {screen === 'assistant' && (
+            <CareerAssistantView
+              workspace={workspace}
+              catalog={catalog}
+              onAskAssistant={handleAskAssistant}
+            />
+          )}
+
+          {screen === 'profile' && (
+            <ProfileSettingsView
+              workspace={workspace}
+              catalog={catalog}
+              onUpdateProfile={handleUpdateProfile}
+              onUpdateWeights={handleRecalculate}
+              onUpdateAccessibility={handleUpdateAccessibility}
+              onNavigate={setScreen}
+              onResetDemo={workspace.isDemo ? handleResetDemo : undefined}
+            />
+          )}
+        </motion.div>
+      </AnimatePresence>
+    </WorkspaceShell>
   );
 }
